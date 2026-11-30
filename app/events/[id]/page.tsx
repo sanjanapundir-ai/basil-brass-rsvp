@@ -1,5 +1,6 @@
 import { notFound } from 'next/navigation';
 import { AdvanceForm, AutoRefresh, ReplyForm } from '@/components/EventControls';
+import ReplyUpload from '@/components/ReplyUpload';
 import { formatHeadcountBody, getEvent } from '@/lib/engine';
 import { outbox } from '@/lib/store';
 
@@ -107,6 +108,8 @@ export default async function EventPage({ params }: { params: { id: string } }) 
           <h2 style={{ marginTop: 0 }}>Record a reply</h2>
           <p className="subtle">Enter a reply exactly as the guest wrote it. Replies are read the same way as ones that arrive by email.</p>
           <ReplyForm eventId={ev.id} guests={ev.guests.map((g) => ({ id: g.id, name: g.name }))} />
+          <h3 style={{ margin: '22px 0 8px', fontSize: '1rem' }}>Or upload a replies sheet</h3>
+          <ReplyUpload events={[{ id: ev.id, name: ev.name }]} fixedEventId={ev.id} />
         </section>
       )}
 

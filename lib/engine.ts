@@ -112,8 +112,10 @@ export async function createEvent(
   warnings: string[] = [],
 ): Promise<EventRecord> {
   const { event, guests } = roster;
+  // Re-uploading an event_id replaces the earlier run, so a test sheet can be run again.
   if (events.has(event.id)) {
-    throw new RsvpError(`Event ${event.id} already exists. Use a different event_id.`, 'BAD_INPUT');
+    events.delete(event.id);
+    warnings = [...warnings, `Replaced the earlier ${event.id} run.`];
   }
   const now = timeMode === 'real' ? Date.now() : 0;
 

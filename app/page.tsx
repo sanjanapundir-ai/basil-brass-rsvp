@@ -1,7 +1,10 @@
+import ReplyUpload from '@/components/ReplyUpload';
+import SampleSheets, { type SampleItem } from '@/components/SampleSheets';
 import UploadForm from '@/components/UploadForm';
 import { config } from '@/lib/config';
 import { getEvent } from '@/lib/engine';
 import { events } from '@/lib/store';
+import manifest from '@/public/samples/manifest.json';
 
 export const dynamic = 'force-dynamic';
 
@@ -11,26 +14,46 @@ export default async function Home() {
     const ev = await getEvent(id);
     if (ev) list.push(ev);
   }
+  const eventOptions = list.map((ev) => ({ id: ev.id, name: ev.name }));
+  const samples = manifest.files as SampleItem[];
 
   return (
     <>
       <h1>Get the headcount right</h1>
       <p className="lead">
-        Upload one event&apos;s guest list. Every guest is emailed once, reminded if they stay quiet, and the host
+        Upload a guest list for an event. Every guest is emailed once, reminded if they stay quiet, and the host
         receives the final headcount and dietary summary when the RSVP window closes.
       </p>
 
+      <h2>Upload data</h2>
       <section className="card">
+        <h3 style={{ margin: '0 0 8px', fontSize: '1rem' }}>Guest list (starts an event)</h3>
         <UploadForm defaultTimeMode={config.defaultTimeMode} />
         <p className="subtle" style={{ marginTop: 14 }}>
           Email: <strong>{config.emailMode === 'resend' ? 'sent through Resend' : 'simulated (kept in the app outbox)'}</strong>.
-          Replies can also arrive by email at <code>/api/inbound</code>.
+          Uploading an event ID that already exists replaces that event&apos;s earlier run.
         </p>
+      </section>
+      <section className="card">
+        <h3 style={{ margin: '0 0 8px', fontSize: '1rem' }}>Replies (added to an existing event)</h3>
+        <p className="subtle" style={{ margin: '0 0 12px' }}>
+          Any sheet with a <code>guest_id</code> and <code>reply</code> column. Optional <code>event_id</code>.
+        </p>
+        <ReplyUpload events={eventOptions} />
+      </section>
+
+      <h2>Test sheets</h2>
+      <section className="card">
+        <p className="subtle" style={{ marginTop: 0 }}>
+          Ready-made sheets for test runs. Download any of them, or run them here. {samples.length} sheets in total.
+          The tests use the <code>@example.com</code> domain, so no real person is contacted.
+        </p>
+        <SampleSheets items={samples} events={eventOptions} />
       </section>
 
       <h2>Events</h2>
       {list.length === 0 ? (
-        <p className="subtle">No events yet. Upload a roster to start one.</p>
+        <p className="subtle">No events yet. Upload a guest list or run a test sheet to start one.</p>
       ) : (
         <section className="card">
           <table>

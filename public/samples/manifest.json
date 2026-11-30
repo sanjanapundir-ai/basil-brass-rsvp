@@ -1,0 +1,148 @@
+{
+  "generated": "deterministic",
+  "files": [
+    {
+      "file": "roster-ev-02-leadership-offsite.xlsx",
+      "kind": "roster",
+      "eventId": "EV-02",
+      "title": "Leadership offsite (over capacity)",
+      "description": "120 guests for 80 seats, 6 VIPs. Exercises waitlisting and VIP priority.",
+      "expect": "Accepted. Invitations to 120 guests. At close, seats are capped at 80 and the rest are waitlisted.",
+      "outcome": "accepted",
+      "guests": 120
+    },
+    {
+      "file": "roster-ev-03-mehta-dinner.xlsx",
+      "kind": "roster",
+      "eventId": "EV-03",
+      "title": "Client dinner (under capacity)",
+      "description": "35 guests for 40 seats, 2 VIPs. Short window, so reminders fire quickly.",
+      "expect": "Accepted. Invitations to 35 guests. Everyone who replies is seated; no waitlist unless plus-ones overflow.",
+      "outcome": "accepted",
+      "guests": 35
+    },
+    {
+      "file": "roster-ev-04-annual-gala.xlsx",
+      "kind": "roster",
+      "eventId": "EV-04",
+      "title": "Annual gala (exact fit)",
+      "description": "60 guests for exactly 60 seats, 3 VIPs. Plus-ones will push some parties over.",
+      "expect": "Accepted. Invitations to 60 guests. Parties that would exceed 60 seats are waitlisted.",
+      "outcome": "accepted",
+      "guests": 60
+    },
+    {
+      "file": "roster-ev-05-edge-cases.xlsx",
+      "kind": "roster",
+      "eventId": "EV-05",
+      "title": "Messy but valid roster",
+      "description": "Blank rows, VIP written as Y/yes/n/blank, accented names, upper-case emails. Must still be read correctly.",
+      "expect": "Accepted with the VIP values normalised. Blank rows ignored. No validation errors.",
+      "outcome": "accepted",
+      "guests": 14
+    },
+    {
+      "file": "replies-ev-02-leadership-offsite.xlsx",
+      "kind": "replies",
+      "eventId": "EV-02",
+      "title": "Replies: leadership offsite",
+      "description": "About 80% of 120 guests reply, with plus-ones and diets. Includes two bad rows (unknown guest, and an event ID for another event).",
+      "expect": "Most rows recorded. Two rows reported as failed. Clarifying emails for \"maybe\" replies.",
+      "outcome": "replies",
+      "rows": 101
+    },
+    {
+      "file": "replies-ev-03-mehta-dinner.xlsx",
+      "kind": "replies",
+      "eventId": "EV-03",
+      "title": "Replies: client dinner",
+      "description": "Replies from the 35 guests of EV-03.",
+      "expect": "All rows recorded except any guest left silent.",
+      "outcome": "replies",
+      "rows": 31
+    },
+    {
+      "file": "replies-ev-04-annual-gala.xlsx",
+      "kind": "replies",
+      "eventId": "EV-04",
+      "title": "Replies: annual gala",
+      "description": "Replies from the 60 guests of EV-04. Plus-ones push the total past capacity.",
+      "expect": "All rows recorded. Waitlist applies at close.",
+      "outcome": "replies",
+      "rows": 47
+    },
+    {
+      "file": "replies-ev-05-edge-cases.xlsx",
+      "kind": "replies",
+      "eventId": "EV-05",
+      "title": "Replies: edge cases",
+      "description": "Unusual wording: \"Y\", \"ok\", \"nope\", blank replies, and a reply in all caps.",
+      "expect": "Blank and unclear replies get a clarifying email. Others are recorded.",
+      "outcome": "replies",
+      "rows": 12
+    },
+    {
+      "file": "invalid-01-missing-guests-sheet.xlsx",
+      "kind": "invalid",
+      "eventId": "EV-10",
+      "title": "Missing Guests sheet",
+      "description": "Only the Event sheet is present.",
+      "expect": "Rejected with \"no Guests sheet\". Host told. No guest contacted.",
+      "outcome": "rejected"
+    },
+    {
+      "file": "invalid-02-guest-missing-email.xlsx",
+      "kind": "invalid",
+      "eventId": "EV-11",
+      "title": "Guest with no email",
+      "description": "G003 has an empty email cell.",
+      "expect": "Rejected, naming G003. Host told. No guest contacted.",
+      "outcome": "rejected"
+    },
+    {
+      "file": "invalid-03-no-host-email.xlsx",
+      "kind": "invalid",
+      "eventId": "EV-12",
+      "title": "Event with no host email",
+      "description": "host_email is empty, so there is nobody to report to.",
+      "expect": "Rejected. Nothing can be emailed to the host, so the errors come back in the API response only.",
+      "outcome": "rejected"
+    },
+    {
+      "file": "invalid-04-empty-guest-list.xlsx",
+      "kind": "invalid",
+      "eventId": "EV-13",
+      "title": "Empty guest list",
+      "description": "The Guests sheet has headers but no guest rows.",
+      "expect": "Rejected with \"Guests sheet is empty\". Host told.",
+      "outcome": "rejected"
+    },
+    {
+      "file": "invalid-05-bad-event-values.xlsx",
+      "kind": "invalid",
+      "eventId": "EV-14",
+      "title": "Bad event values",
+      "description": "Capacity is text (\"lots\"), and the reminder gap is not less than the window.",
+      "expect": "Rejected, naming venue_capacity and the reminder gap. Host told.",
+      "outcome": "rejected"
+    },
+    {
+      "file": "invalid-06-duplicate-ids-and-bad-vip.xlsx",
+      "kind": "invalid",
+      "eventId": "EV-15",
+      "title": "Duplicate IDs and a bad VIP value",
+      "description": "G001 appears twice, and one VIP cell says \"Maybe\".",
+      "expect": "Rejected, naming the duplicate G001 and the VIP value. Host told.",
+      "outcome": "rejected"
+    },
+    {
+      "file": "invalid-07-not-a-spreadsheet.xlsx",
+      "kind": "invalid",
+      "eventId": null,
+      "title": "Not a spreadsheet",
+      "description": "A plain text file saved with an .xlsx extension.",
+      "expect": "Rejected with \"could not be read\". No event created, no email sent.",
+      "outcome": "rejected"
+    }
+  ]
+}

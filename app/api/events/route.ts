@@ -67,23 +67,16 @@ export async function POST(request: Request) {
       return NextResponse.json({ ok: false, errors: result.errors, hostNotified: notified }, { status: 422 });
     }
 
-    if (events.has(result.roster.event.id)) {
-      throw new RsvpError(`Event ${result.roster.event.id} already exists. Change event_id to start a new one.`, 'BAD_INPUT');
-    }
-
     const ev = await createEvent(result.roster, timeMode, result.warnings);
     return NextResponse.json(
       {
         ok: true,
         event: { id: ev.id, name: ev.name, timeMode: ev.timeMode, closeAt: ev.closeAt, guests: ev.guests.length },
-        warnings: result.warnings,
+        warnings: ev.warnings,
       },
       { status: 201 },
     );
   } catch (err) {
-    if (err instanceof RsvpError && err.code === 'BAD_INPUT') {
-      return NextResponse.json({ ok: false, error: err.message }, { status: 409 });
-    }
     return errorResponse(err);
   }
 }
