@@ -25,6 +25,7 @@ npm run build && npm start
 | `SESSION_SECRET` | 32+ characters | none | Signs the session cookie. Generate with `openssl rand -hex 32`. Changing it signs everyone out. |
 | `API_KEY` | string | none | Lets outside callers use `/api` with `Authorization: Bearer <key>` or `X-API-Key: <key>`. Unset means no outside callers. |
 | `INBOUND_SECRET` | string | none | Required by `/api/inbound` in the `x-inbound-secret` header. Unset means inbound email is refused. |
+| `ANTHROPIC_API_KEY` | string | none | Turns on Claude: the Operations assistant, and AI reading of replies the rules can't decide. Without it the app works exactly as before. |
 | `CRON_SECRET` | string | none | Required by `/api/cron/tick` as `Authorization: Bearer <secret>`. Vercel Cron sends it automatically. Unset means cron is refused. |
 
 Copy `.env.example` to `.env.local` and fill in at least `HOST_PASSWORD` and `SESSION_SECRET` before running the app.
@@ -41,6 +42,32 @@ The two timing options are both supported. In **real time**, reminders and the w
 4. The event page shows each guest's status, seats, dietary needs, and reminder count. It also shows the outbox and an activity log.
 5. Replies arrive by email at `/api/inbound`, or can be entered on the event page. When the window closes, the host receives the `Final headcount` email, and the page shows it.
 
+## Operations dashboard and agents
+
+**Operations** (`/ops`, in the header) is the host's control room:
+
+- Key numbers across events: open events, reply rate, seats confirmed against capacity, and items that need attention.
+- **Needs attention**: a ranked list of what to act on. It covers silent VIPs (raised to high once half the window has passed), parties over capacity, unclear replies waiting on a clarification, guests who used up their reminders, and a low reply rate near close.
+- **Event health cards**: replies and seats as progress bars, silent VIPs, and an "Email digest to host" button.
+- **Service health**: deployment (environment, commit, branch, region), which secrets are configured, cron runs, Claude usage and recent errors.
+
+**Claude in the app** (needs `ANTHROPIC_API_KEY`, model `claude-opus-5-5`):
+
+- *Ask the assistant*: a chat on `/ops` that answers questions such as "which VIPs haven't replied?" or "summarise dietary needs for the caterer". It looks the answers up with read-only tools, so it can draft messages but never sends or changes anything. It runs inside the app (Messages API tool runner), because the event data lives in this server's memory.
+- *AI reply reading*: when the rules can't tell what a reply means, Claude reads it before a clarifying email goes out. Its answer is used only at 80% confidence or more. Those guests show a "Read by AI" badge, and the activity log records Claude's reason. If Claude is off, unsure or unreachable, the guest gets the clarifying email as before.
+
+**Daily digest**: the daily cron emails each open real-time event's host a status digest (`[EV-01] Daily RSVP digest: …`) listing what needs them. The host can also send one at any time from the dashboard.
+
+**Claude Code ops agent**: this repo ships an `rsvp-ops` subagent (`.claude/agents/`) and skill (`.claude/skills/`). In Claude Code, ask things like "who hasn't replied to EV-03?". Both use the command-line tool:
+
+```bash
+BB_URL=https://<your-app>.vercel.app BB_API_KEY=<API_KEY> node scripts/bb.mjs events
+node scripts/bb.mjs insights EV-03
+node scripts/bb.mjs guests EV-03 --status NO_REPLY --vip
+```
+
+Run `node scripts/bb.mjs` for every command. Read commands are safe. The agent asks before any command that emails people or changes data.
+
 ## Endpoints
 
 Every endpoint except sign-in needs a credential. Pages and `/api/*` accept the host's session cookie. `/api/*` also accepts `API_KEY`. `/api/inbound` takes `INBOUND_SECRET`, and `/api/cron/tick` takes `CRON_SECRET`. Each check fails closed when its secret is unset. A request header such as `Sec-Fetch-Site` never grants access by itself, because any script can set it. With a session cookie, a state-changing request that the browser marks as cross-site gets a `403`. The cookie is also `HttpOnly` and `SameSite=Lax`.
@@ -56,7 +83,11 @@ Every endpoint except sign-in needs a credential. Pages and `/api/*` accept the 
 | `POST /api/events/{id}/advance` | Manual-clock events only. Body `{"minutes": 15}`. |
 | `GET /api/events/{id}/headcount` | The final headcount as plain text, in the format the owner expects. `?format=json` returns structured data. `409` while the window is open. |
 | `POST /api/inbound` | Inbound email webhook. Accepts `{from, subject, text}` or Resend's `{type, data: {...}}`. The event comes from the `[EV-01]` tag in the subject, and the guest from the sender's address. |
-| `GET /api/cron/tick` | Brings all real-time events up to date. |
+| `GET /api/cron/tick` | Brings all real-time events up to date and sends due daily digests. |
+| `GET /api/insights` | Health, numbers and recommended actions for all events, or one with `?event=EV-01`. |
+| `POST /api/events/{id}/digest` | Emails the host this event's digest now. |
+| `POST /api/agent` | Body `{"messages": [{"role": "user", "content": "..."}]}`. The assistant's reply. `503` without `ANTHROPIC_API_KEY`. |
+| `GET /api/health` | Public liveness check. Returns no event data. |
 
 ### The headcount format
 
@@ -110,5 +141,9 @@ lib/classify.ts      reads a reply: attending, declined, opt-out, or unclear, pl
 lib/engine.ts        the RSVP rules: invitations, reminders, clarifications, seating, escalation, headcount
 lib/email.ts         the single path for outgoing mail (simulated or Resend)
 lib/store.ts         in-memory events and outbox
+lib/insights.ts      event health, risks and recommended actions (dashboard, digest, assistant)
+lib/ai.ts            Claude: AI reply reading and the shared client
+lib/digest.ts        the host's daily digest
+scripts/bb.mjs       command line for the API (used by the Claude Code rsvp-ops agent)
 tests/               unit tests, including the supplied template as a fixture
 ```

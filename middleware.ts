@@ -15,7 +15,7 @@ import { SESSION_COOKIE, secretsMatch, verifySessionToken } from '@/lib/auth';
  */
 export const config = { matcher: ['/((?!_next/static|_next/image|favicon.ico).*)'] };
 
-const PUBLIC_PATHS = new Set(['/login', '/api/auth/login']);
+const PUBLIC_PATHS = new Set(['/login', '/api/auth/login', '/api/health']);
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
 function deny(message: string, status = 401) {

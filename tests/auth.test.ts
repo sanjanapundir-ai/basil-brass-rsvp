@@ -79,6 +79,13 @@ describe('pages', () => {
     expect(res.status).toBe(307);
   });
 
+  it('leaves only the health check public', async () => {
+    expect(passedThrough(await middleware(req('/api/health')))).toBe(true);
+    expect((await middleware(req('/api/insights'))).status).toBe(401);
+    expect((await middleware(req('/api/agent', { method: 'POST' }))).status).toBe(401);
+    expect((await middleware(req('/ops'))).status).toBe(307);
+  });
+
   it('lets the sign-in page through', async () => {
     expect(passedThrough(await middleware(req('/login')))).toBe(true);
     expect(passedThrough(await middleware(req('/api/auth/login', { method: 'POST' })))).toBe(true);

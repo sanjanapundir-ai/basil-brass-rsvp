@@ -1,4 +1,5 @@
-import { classifyReply } from './classify';
+import { readReplyWithAI } from './ai';
+import { classifyReply, type Intent } from './classify';
 import { config, type TimeMode } from './config';
 import { sendMail } from './email';
 import { events } from './store';
@@ -43,6 +44,10 @@ export interface GuestState {
   optedOut: boolean;
   /** Unclear twice: counted as not attending and never emailed again. */
   finalNotAttending: boolean;
+  /** The guest's most recent reply, as they wrote it. */
+  lastReplyText?: string;
+  /** True when Claude, not the rules, decided what the latest reply meant. */
+  readByAi?: boolean;
 }
 
 export interface HeadcountLine {
@@ -76,6 +81,8 @@ export interface EventRecord {
   headcount: Headcount | null;
   warnings: string[];
   activity: string[];
+  /** When the host last received the daily digest for this event. */
+  lastDigestAt?: number;
 }
 
 export class RsvpError extends Error {
@@ -236,7 +243,20 @@ export async function applyReply(ev: EventRecord, guestId: string, text: string)
   if (!g) throw new RsvpError(`No guest ${guestId} in ${ev.id}.`, 'NOT_FOUND');
 
   const at = nowFor(ev);
-  const intent = classifyReply(text);
+  let intent: Intent = classifyReply(text);
+  let aiNote = '';
+  g.readByAi = false;
+  // The rules are conservative. When they can't decide, ask Claude (if configured) before
+  // sending a clarifying email. Claude's answer is used only when it is confident.
+  if (intent.kind === 'UNCLEAR' && !g.optedOut && !g.finalNotAttending) {
+    const ai = await readReplyWithAI(text, ev.name);
+    if (ai) {
+      intent = ai.intent;
+      g.readByAi = true;
+      aiNote = ` (read by AI, ${Math.round(ai.confidence * 100)}% sure: ${ai.reason})`;
+    }
+  }
+  g.lastReplyText = text.slice(0, 2000);
   const record = (lastReply: GuestState['lastReply']) => {
     g.lastReply = lastReply;
     g.repliedAt = at;
@@ -252,7 +272,7 @@ export async function applyReply(ev: EventRecord, guestId: string, text: string)
       g.diet = intent.diet;
       g.clarifications = 0;
       g.finalNotAttending = false;
-      log(ev, at, `${g.id} is attending (+${intent.plusOnes})`);
+      log(ev, at, `${g.id} is attending (+${intent.plusOnes})${aiNote}`);
       return;
 
     case 'DECLINE':
@@ -262,7 +282,7 @@ export async function applyReply(ev: EventRecord, guestId: string, text: string)
       g.diet = [];
       g.clarifications = 0;
       g.finalNotAttending = false;
-      log(ev, at, `${g.id} declined`);
+      log(ev, at, `${g.id} declined${aiNote}`);
       return;
 
     case 'OPT_OUT':
@@ -271,7 +291,7 @@ export async function applyReply(ev: EventRecord, guestId: string, text: string)
       g.optedOut = true;
       g.plusOnes = 0;
       g.diet = [];
-      log(ev, at, `${g.id} asked not to be contacted; counted as declined`);
+      log(ev, at, `${g.id} asked not to be contacted; counted as declined${aiNote}`);
       return;
 
     case 'UNCLEAR':

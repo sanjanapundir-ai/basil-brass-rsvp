@@ -1,7 +1,9 @@
 import { notFound } from 'next/navigation';
 import { AdvanceForm, AutoRefresh, ReplyForm } from '@/components/EventControls';
 import ReplyUpload from '@/components/ReplyUpload';
+import DigestButton from '@/components/DigestButton';
 import { formatHeadcountBody, getEvent } from '@/lib/engine';
+import { eventInsights } from '@/lib/insights';
 import { outbox } from '@/lib/store';
 
 export const dynamic = 'force-dynamic';
@@ -33,6 +35,7 @@ export default async function EventPage({ params }: { params: { id: string } }) 
   const elapsed = Math.max(0, Math.round((ev.logicalNow - ev.startedAt) / 60000));
   const attending = ev.guests.filter((g) => g.status === 'ATTENDING');
   const seatsSoFar = attending.reduce((sum, g) => sum + 1 + g.plusOnes, 0);
+  const insights = eventInsights(ev);
   const mail = outbox.filter((m) => m.eventId === ev.id).slice().reverse();
 
   return (
@@ -47,6 +50,21 @@ export default async function EventPage({ params }: { params: { id: string } }) 
         <span>Seats so far: <strong>{seatsSoFar}</strong></span>
         <span>Host: <strong>{ev.hostEmail}</strong></span>
       </div>
+
+      {insights.actions.length > 0 && (
+        <section className="card">
+          <h2 className="card-title">Needs attention</h2>
+          <ul className="actions">
+            {insights.actions.map((a, i) => (
+              <li key={i}>
+                <span className={`sev ${a.severity}`}>{a.severity}</span>
+                <div><div className="action-title">{a.title}</div><div className="subtle">{a.detail}</div></div>
+              </li>
+            ))}
+          </ul>
+          {!ev.closed && ev.timeMode === 'real' && <div style={{ marginTop: 10 }}><DigestButton eventId={ev.id} /></div>}
+        </section>
+      )}
 
       {ev.warnings.length > 0 && <div className="notice ok">{ev.warnings.join(' ')}</div>}
 
@@ -87,6 +105,7 @@ export default async function EventPage({ params }: { params: { id: string } }) 
                 <td>
                   {g.name}
                   {g.vip && <span className="pill vip">VIP</span>}
+                  {g.readByAi && <span className="pill ai" title={g.lastReplyText ?? ''}>Read by AI</span>}
                   <div className="subtle">{g.email}</div>
                 </td>
                 <td>
