@@ -8,7 +8,7 @@ Built with Next.js (App Router) and TypeScript, deployed on Vercel.
 
 ```bash
 npm install
-npm test          # 53 unit tests: roster validation, reply reading, the RSVP rules
+npm test          # unit tests: roster validation, reply reading, the RSVP rules, access control
 npm run dev       # http://localhost:3000
 npm run build && npm start
 ```
@@ -21,7 +21,13 @@ npm run build && npm start
 | `RESEND_API_KEY` | string | none | Required when `EMAIL_MODE=resend`. |
 | `EMAIL_FROM` | e.g. `Basil & Brass <events@yourdomain.com>` | placeholder | Sender address. Must be on a domain verified with Resend. |
 | `TIME_MODE` | `real`, `manual` | `real` | Default timing for new uploads. The upload form can override it per event. |
-| `CRON_SECRET` | string | none | If set, `/api/cron/tick` requires `Authorization: Bearer <secret>`. |
+| `HOST_PASSWORD` | string | none | The host's sign-in password. Every page needs a signed-in host. Use a long one. |
+| `SESSION_SECRET` | 32+ characters | none | Signs the session cookie. Generate with `openssl rand -hex 32`. Changing it signs everyone out. |
+| `API_KEY` | string | none | Lets outside callers use `/api` with `Authorization: Bearer <key>` or `X-API-Key: <key>`. Unset means no outside callers. |
+| `INBOUND_SECRET` | string | none | Required by `/api/inbound` in the `x-inbound-secret` header. Unset means inbound email is refused. |
+| `CRON_SECRET` | string | none | Required by `/api/cron/tick` as `Authorization: Bearer <secret>`. Vercel Cron sends it automatically. Unset means cron is refused. |
+
+Copy `.env.example` to `.env.local` and fill in at least `HOST_PASSWORD` and `SESSION_SECRET` before running the app.
 
 The three email options in the brief are all supported. Simulated email is the default for demos and tests. Resend gives real outbound mail. Inbound replies arrive at `/api/inbound` (see below), or are entered on the event page.
 
@@ -29,15 +35,20 @@ The two timing options are both supported. In **real time**, reminders and the w
 
 ## Using it
 
-1. Open the home page and upload the roster (`.xlsx`, the Basil & Brass template). Choose the timing mode.
-2. If the file is valid, every guest is invited at once and you land on the event page. If it is not valid, the page lists every problem, the host gets the same list by email, and no guest is contacted.
-3. The event page shows each guest's status, seats, dietary needs, and reminder count. It also shows the outbox and an activity log.
-4. Replies arrive by email at `/api/inbound`, or can be entered on the event page. When the window closes, the host receives the `Final headcount` email, and the page shows it.
+1. Sign in with `HOST_PASSWORD`. Every page and API call needs a signed-in host or the API key. The session lasts 12 hours. **Sign out** is in the header.
+2. Open the home page and upload the roster (`.xlsx`, the Basil & Brass template). Choose the timing mode.
+3. If the file is valid, every guest is invited at once and you land on the event page. If it is not valid, the page lists every problem, the host gets the same list by email, and no guest is contacted.
+4. The event page shows each guest's status, seats, dietary needs, and reminder count. It also shows the outbox and an activity log.
+5. Replies arrive by email at `/api/inbound`, or can be entered on the event page. When the window closes, the host receives the `Final headcount` email, and the page shows it.
 
 ## Endpoints
 
+Every endpoint except sign-in needs a credential. Pages and `/api/*` accept the host's session cookie. `/api/*` also accepts `API_KEY`. `/api/inbound` takes `INBOUND_SECRET`, and `/api/cron/tick` takes `CRON_SECRET`. Each check fails closed when its secret is unset. A request header such as `Sec-Fetch-Site` never grants access by itself, because any script can set it. With a session cookie, a state-changing request that the browser marks as cross-site gets a `403`. The cookie is also `HttpOnly` and `SameSite=Lax`.
+
 | Method and path | Purpose |
 | --- | --- |
+| `POST /api/auth/login` | Sign-in form target (`password`, `next`). Sets the session cookie. |
+| `POST /api/auth/logout` | Clears the session cookie. |
 | `POST /api/events` | Multipart upload, field `file` (and optional `timeMode`). Returns `201` with the event, or `422` with every validation error. |
 | `GET /api/events` | Lists events on this instance. |
 | `GET /api/events/{id}` | Event state and outbox. Processes due reminders first. |
@@ -88,7 +99,7 @@ The event store is in memory. On Vercel each serverless instance keeps its own c
 
 Vercel's Hobby plan runs cron jobs once a day, so real-time reminders rely on the lazy check that runs on each request. On a quiet event, a visit to the event page or the cron endpoint triggers any due reminder. Pro plans can run `/api/cron/tick` every minute.
 
-The API has no login. Add authentication before using it with real guest data.
+Sign-in is a single shared host password, not per-user accounts, and failed attempts are only slowed down, not locked out. For real guest data, use a long password, or put the app behind your identity provider.
 
 ## Project layout
 

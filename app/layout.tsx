@@ -1,4 +1,6 @@
 import type { Metadata } from 'next';
+import { cookies } from 'next/headers';
+import { SESSION_COOKIE } from '@/lib/auth';
 import './globals.css';
 
 export const metadata: Metadata = {
@@ -13,6 +15,11 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <header className="site">
           <a href="/" className="brand">Basil &amp; Brass</a>
           <span className="tag">RSVP &amp; headcount</span>
+          {cookies().has(SESSION_COOKIE) && (
+            <form method="post" action="/api/auth/logout" className="signout">
+              <button type="submit">Sign out</button>
+            </form>
+          )}
         </header>
         <main>{children}</main>
       </body>

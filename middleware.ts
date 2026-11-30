@@ -1,56 +1,66 @@
 import { NextResponse, type NextRequest } from 'next/server';
+import { SESSION_COOKIE, secretsMatch, verifySessionToken } from '@/lib/auth';
 
 /**
- * Access control for the API.
+ * Access control for the whole site.
  *
- *  - /api/inbound  : must send the header  x-inbound-secret: <INBOUND_SECRET>
- *  - /api/cron/*   : checked in the route, Authorization: Bearer <CRON_SECRET>
- *  - everything else under /api:
- *      * requests from this site's own pages (the browser sends Sec-Fetch-Site: same-origin), or
- *      * requests carrying the key  Authorization: Bearer <API_KEY>  or  X-API-Key: <API_KEY>
+ *  - /login and /api/auth/login : open, so the host can sign in.
+ *  - /api/cron/*                : checked in the route, Authorization: Bearer <CRON_SECRET> (required).
+ *  - /api/inbound               : must send the header  x-inbound-secret: <INBOUND_SECRET>
+ *  - every page                 : needs the host's signed session cookie, otherwise redirects to /login.
+ *  - everything else under /api : the session cookie, or  Authorization: Bearer <API_KEY>  or  X-API-Key: <API_KEY>
  *
- * Fails closed: if API_KEY is not set, outside requests are refused rather than allowed.
+ * Every check fails closed: an unset secret refuses access rather than granting it.
+ * Request headers such as Sec-Fetch-Site are never trusted to grant access; a script can set any header.
  */
-export const config = { matcher: '/api/:path*' };
+export const config = { matcher: ['/((?!_next/static|_next/image|favicon.ico).*)'] };
 
-function secretsMatch(provided: string | null, expected: string | undefined): boolean {
-  if (!expected || !provided) return false;
-  if (provided.length !== expected.length) return false;
-  let diff = 0;
-  for (let i = 0; i < expected.length; i++) diff |= provided.charCodeAt(i) ^ expected.charCodeAt(i);
-  return diff === 0;
-}
+const PUBLIC_PATHS = new Set(['/login', '/api/auth/login']);
+const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
-function unauthorised(message: string, status = 401) {
+function deny(message: string, status = 401) {
   return NextResponse.json({ ok: false, error: message }, { status });
 }
 
-export function middleware(req: NextRequest) {
-  const path = req.nextUrl.pathname;
+function apiKeyFrom(req: NextRequest): string | null {
+  const auth = req.headers.get('authorization');
+  const bearer = auth && /^Bearer\s+/i.test(auth) ? auth.replace(/^Bearer\s+/i, '') : null;
+  return bearer ?? req.headers.get('x-api-key');
+}
 
-  if (path.startsWith('/api/cron')) return NextResponse.next();
+export async function middleware(req: NextRequest) {
+  const path = req.nextUrl.pathname;
+  const isApi = path === '/api' || path.startsWith('/api/');
+
+  if (PUBLIC_PATHS.has(path)) return NextResponse.next();
+  if (path.startsWith('/api/cron/')) return NextResponse.next();
 
   if (path.startsWith('/api/inbound')) {
     if (!process.env.INBOUND_SECRET) {
-      return unauthorised('Inbound email is not configured (INBOUND_SECRET is not set).', 503);
+      return deny('Inbound email is not configured (INBOUND_SECRET is not set).', 503);
     }
     if (!secretsMatch(req.headers.get('x-inbound-secret'), process.env.INBOUND_SECRET)) {
-      return unauthorised('Missing or wrong x-inbound-secret header.');
+      return deny('Missing or wrong x-inbound-secret header.');
     }
     return NextResponse.next();
   }
 
-  // The site's own pages may call the API without a key.
-  if (req.headers.get('sec-fetch-site') === 'same-origin') return NextResponse.next();
+  if (await verifySessionToken(req.cookies.get(SESSION_COOKIE)?.value)) {
+    // The cookie is SameSite=Lax. As a second guard against cross-site form posts, refuse a
+    // state-changing request that the browser itself reports as coming from another site.
+    const site = req.headers.get('sec-fetch-site');
+    if (isApi && !SAFE_METHODS.has(req.method) && site && site !== 'same-origin' && site !== 'none') {
+      return deny('Cross-site requests are not allowed.', 403);
+    }
+    return NextResponse.next();
+  }
 
-  const apiKey = process.env.API_KEY;
-  if (!apiKey) {
-    return unauthorised('The API is locked: set API_KEY on the server to allow outside access.', 503);
+  if (isApi) {
+    if (secretsMatch(apiKeyFrom(req), process.env.API_KEY)) return NextResponse.next();
+    return deny('Sign in, or send Authorization: Bearer <API_KEY> or X-API-Key: <API_KEY>.');
   }
-  const bearer = req.headers.get('authorization')?.replace(/^Bearer\s+/i, '') ?? null;
-  const provided = bearer ?? req.headers.get('x-api-key');
-  if (!secretsMatch(provided, apiKey)) {
-    return unauthorised('Missing or wrong API key. Send Authorization: Bearer <key> or X-API-Key: <key>.');
-  }
-  return NextResponse.next();
+
+  const login = new URL('/login', req.url);
+  login.searchParams.set('next', path + req.nextUrl.search);
+  return NextResponse.redirect(login);
 }
