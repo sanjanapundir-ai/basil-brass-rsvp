@@ -1,0 +1,35 @@
+name: Uptime
+
+on:
+  schedule:
+    - cron: "*/30 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  health:
+    name: Check /api/health
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      HEALTH_URL: https://basil-brass-rsvp-one.vercel.app/api/health
+    steps:
+      - name: Call the health endpoint
+        run: |
+          for attempt in 1 2 3; do
+            echo "Attempt $attempt: GET $HEALTH_URL"
+            body="$(curl --silent --show-error --max-time 15 "$HEALTH_URL" || true)"
+            echo "Response: $body"
+            if echo "$body" | tr -d '[:space:]' | grep -q '"ok":true'; then
+              echo "Healthy."
+              exit 0
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              echo "Not healthy yet. Waiting 10s before retrying."
+              sleep 10
+            fi
+          done
+          echo "::error title=Site down::$HEALTH_URL did not return \"ok\":true after 3 attempts."
+          exit 1
