@@ -136,6 +136,11 @@ function log(ev: EventRecord, at: number, text: string) {
   if (ev.activity.length > 2000) ev.activity.splice(0, ev.activity.length - 2000);
 }
 
+/** Dates in messages to guests and hosts: India time, written the way people say it. */
+function friendly(ms: number): string {
+  return new Date(ms).toLocaleString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' }) + ' IST';
+}
+
 function firstName(name: string): string {
   return name.trim().split(/\s+/)[0] || name;
 }
@@ -184,7 +189,7 @@ function inviteMail(ev: EventRecord, g: GuestState, at: number) {
       `1. Are you coming? (yes or no)\n` +
       `2. Are you bringing anyone? If so, how many?\n` +
       `3. Do you have any dietary requirements?\n\n` +
-      `Please reply by ${fmt(ev.closeAt)}. Keep [${ev.id}] in the subject so we can match your reply.\n\n` +
+      `Please reply by ${friendly(ev.closeAt)}. Keep [${ev.id}] in the subject so we can match your reply.\n\n` +
       `Thank you,\nBasil & Brass`,
     at,
   });
@@ -327,7 +332,7 @@ export async function advance(ev: EventRecord): Promise<void> {
         `We haven't heard back about ${ev.name} yet.\n\n` +
         linkLine(ev, g) +
         `\nOr reply with:\n- yes or no\n- how many people you're bringing\n- any dietary requirements\n\n` +
-        `Replies close at ${fmt(ev.closeAt)}.\n\nThank you,\nBasil & Brass`,
+        `Replies close ${friendly(ev.closeAt)}.\n\nThank you,\nBasil & Brass`,
       at,
     });
     if (g.phone) {

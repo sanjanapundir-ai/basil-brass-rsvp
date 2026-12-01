@@ -136,3 +136,74 @@ describe('AI reply reading', () => {
     expect(outbox.some((m) => m.subject.includes('Quick question'))).toBe(true);
   });
 });
+
+const { forecastEvent } = await import('../lib/forecast');
+
+describe('forecast', () => {
+
+  it('stays within confirmed seats and capacity, with a range around the estimate', async () => {
+    const guests = Array.from({ length: 20 }, (_, i) => G(`G${String(i + 1).padStart(3, '0')}`));
+    const ev = await setup(guests, 30, 60);
+    for (let i = 1; i <= 6; i++) await applyReply(ev, `G00${i}`, i % 3 === 0 ? 'sorry, cannot come' : 'yes');
+    await advanceManual(ev.id, 20);
+    const f = forecastEvent(ev);
+    expect(f.final).toBe(false);
+    expect(f.confirmed).toBe(4);
+    expect(f.low).toBeGreaterThanOrEqual(4);
+    expect(f.low).toBeLessThanOrEqual(f.expected);
+    expect(f.expected).toBeLessThanOrEqual(f.high);
+    expect(f.high).toBeLessThanOrEqual(30);
+    expect(f.expected).toBeGreaterThan(4);
+  });
+
+  it('reports the final headcount once closed', async () => {
+    const ev = await setup([G('G001'), G('G002')], 10, 30);
+    await applyReply(ev, 'G001', 'yes, plus 1');
+    await advanceManual(ev.id, 40);
+    const f = forecastEvent(ev);
+    expect(f).toMatchObject({ final: true, expected: 2, low: 2, high: 2 });
+  });
+});
+
+describe('cancellations after close', () => {
+  it('promote the waitlist and email the host the updated headcount', async () => {
+    const ev = await setup([G('G001'), G('G002'), G('G003')], 3, 30);
+    await applyReply(ev, 'G001', 'yes, plus 1');
+    await applyReply(ev, 'G002', 'yes, plus 1');
+    await applyReply(ev, 'G003', 'yes');
+    await advanceManual(ev.id, 40);
+    expect(ev.guests.map((g) => g.status)).toEqual(['ATTENDING', 'WAITLISTED', 'ATTENDING']);
+    const { applyStructuredReply } = await import('../lib/engine');
+    await applyStructuredReply(ev, 'G001', { attending: false });
+    expect(ev.guests.map((g) => g.status)).toEqual(['DECLINED', 'ATTENDING', 'ATTENDING']);
+    expect(ev.headcount?.total).toBe(3);
+    expect(outbox.some((m) => m.to === 'g002@example.com' && m.subject.includes('a place opened up'))).toBe(true);
+    expect(outbox.some((m) => m.subject === '[EV-01] Headcount updated')).toBe(true);
+  });
+
+  it('still refuses new acceptances after close', async () => {
+    const ev = await setup([G('G001')], 10, 30);
+    await advanceManual(ev.id, 40);
+    await expect(applyReply(ev, 'G001', 'yes')).rejects.toThrow(/closed/);
+  });
+});
+
+describe('RSVP links', () => {
+  it('appear in invitations and verify only for the right guest', async () => {
+    const { verifyRsvp, rsvpSignature } = await import('../lib/rsvp-link');
+    await setup([G('G001')]);
+    const invite = outbox.find((m) => m.subject.includes('will you join us'))!;
+    expect(invite.body).toMatch(/\/r\/EV-01\/G001\/[0-9a-f]{32}/);
+    const sig = rsvpSignature('EV-01', 'G001');
+    expect(verifyRsvp('EV-01', 'G001', sig)).toBe(true);
+    expect(verifyRsvp('EV-01', 'G002', sig)).toBe(false);
+    expect(verifyRsvp('EV-01', 'G001', sig.replace(/.$/, '0') === sig ? sig.replace(/.$/, '1') : sig.replace(/.$/, '0'))).toBe(false);
+  });
+
+  it('record a structured answer without reading text', async () => {
+    const { applyStructuredReply } = await import('../lib/engine');
+    const ev = await setup([G('G001')]);
+    await applyStructuredReply(ev, 'G001', { attending: true, plusOnes: 2, diet: ['Jain', 'vegetarian'], dietNote: 'no onion' });
+    expect(ev.guests[0]).toMatchObject({ status: 'ATTENDING', plusOnes: 2, diet: ['jain', 'vegetarian'], replyVia: 'link', dietNote: 'no onion' });
+  });
+});

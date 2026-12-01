@@ -6,7 +6,7 @@ import { recordError } from './telemetry';
 export function errorResponse(err: unknown) {
   if (err instanceof RsvpError) {
     const status =
-      err.code === 'NOT_FOUND' ? 404 : err.code === 'CLOSED' || err.code === 'MODE' ? 409 : 400;
+      err.code === 'NOT_FOUND' ? 404 : err.code === 'CLOSED' || err.code === 'MODE' || err.code === 'EXISTS' ? 409 : 400;
     return NextResponse.json({ ok: false, error: err.message, code: err.code }, { status });
   }
   console.error(err);

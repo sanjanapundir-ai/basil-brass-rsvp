@@ -1,122 +1,94 @@
-# Basil & Brass: RSVP and headcount
+# Basil & Brass: RSVP studio
 
-An upload-and-go system for Basil & Brass events. The host uploads the guest list (the Excel template). The system emails each guest, reads replies, sends reminders, enforces venue capacity, escalates silent VIPs, and emails the host the final headcount with a dietary summary when the RSVP window closes. It never contacts the caterer.
+Invite guests, read their replies in English, Hinglish or Hindi, and give the caterer a headcount you can trust, days before the event.
 
-Built with Next.js (App Router) and TypeScript, deployed on Vercel.
+**Live:** https://basil-brass-rsvp-one.vercel.app · **Demo video:** https://basil-brass-rsvp-one.vercel.app/demo · **Design system:** https://basil-brass-rsvp-one.vercel.app/design
 
-**Live:** https://basil-brass-rsvp-one.vercel.app (operations dashboard at [`/ops`](https://basil-brass-rsvp-one.vercel.app/ops); host sign-in required)
+![Walkthrough](docs/demo.gif)
 
-**Demo video:** https://basil-brass-rsvp-one.vercel.app/demo (50 s; also in [docs/demo.mp4](docs/demo.mp4))
+Built with Next.js 14 (App Router) and TypeScript, Postgres on Neon, deployed on Vercel. Claude powers the assistant and reads replies the rules can't decide.
 
-![Walkthrough: sign-in, operations dashboard, event detail, upload](docs/demo.gif)
+## What it does
+
+**For the host**
+- **Overview.** A one-line briefing ("3 events running. 2 things need you today."), plus key numbers with trends and a headcount forecast with a 90% range. It also shows a ranked list of what needs attention and a spotlight on the event closing soonest.
+- **Create an event** in three steps, with a live preview of the invitation. Or upload the Excel roster, or run a sample event.
+- **Event page.** Forecast chart, countdown ring, capacity and reply meters, and diet totals. The guest list has search, filters and sorting. Each guest opens in a drawer showing their whole conversation, their personal RSVP link, and controls to record an answer or edit details. There are also tabs for messages, activity and settings.
+- **Caterer pack.** A print-ready A4 brief (or CSV) with seats and the diet split. The host forwards it; the app never contacts the caterer.
+- **Assistant (Claude).** Answers questions about any event and drafts personal messages that go out only when the host approves them.
+- **Team and audit log.** Personal accounts for each host. Every change is logged with who made it.
+
+**For guests**
+- **One-click RSVP.** Each email carries a personal, signed link to a mobile-first invitation card: accept or decline, a guest stepper, diet chips, a note for the chef, and "Add to calendar". No sign-in needed.
+- **Or just reply.** Email replies in English, Hinglish ("haan, main aur meri biwi aayenge, dono shakahari") or Hindi are read by rules. If the rules aren't sure, Claude reads the reply before a clarifying email goes out.
+- **WhatsApp.** Optional invitations and reminders for guests with a phone number.
+
+**Rules it enforces**
+- Each guest is invited once and reminded at most twice. Nobody who replied, declined or opted out is chased.
+- An unclear reply gets one clarifying email. If the answer is still unclear, the guest counts as not attending.
+- At close, seats go to VIPs first, then in reply order, up to capacity. The rest are waitlisted. A VIP with no reply is escalated to the host.
+- If a confirmed guest cancels after close, their seats go to the waitlist automatically, and the host gets the updated headcount.
 
 ## Run it
 
 ```bash
 npm install
-npm test          # unit tests: roster validation, reply reading, the RSVP rules, access control
-npm run dev       # http://localhost:3000
-npm run build && npm start
+cp .env.example .env.local   # set SESSION_SECRET and HOST_PASSWORD at least
+npm run dev                  # http://localhost:3000, then sign in with any email + HOST_PASSWORD
+npm test                     # 186 unit tests
+npm run build && npm run test:e2e   # browser tests (Playwright)
 ```
+
+Without `DATABASE_URL`, data lives in memory, which is handy for trying it out.
 
 ## Configuration
 
-| Variable | Values | Default | Meaning |
-| --- | --- | --- | --- |
-| `EMAIL_MODE` | `simulated`, `resend` | `simulated` | `simulated` keeps every message in the app's outbox (shown on each event page). `resend` also sends it through the Resend API. |
-| `RESEND_API_KEY` | string | none | Required when `EMAIL_MODE=resend`. |
-| `EMAIL_FROM` | e.g. `Basil & Brass <events@yourdomain.com>` | placeholder | Sender address. Must be on a domain verified with Resend. |
-| `TIME_MODE` | `real`, `manual` | `real` | Default timing for new uploads. The upload form can override it per event. |
-| `HOST_PASSWORD` | string | none | The host's sign-in password. Every page needs a signed-in host. Use a long one. |
-| `SESSION_SECRET` | 32+ characters | none | Signs the session cookie. Generate with `openssl rand -hex 32`. Changing it signs everyone out. |
-| `API_KEY` | string | none | Lets outside callers use `/api` with `Authorization: Bearer <key>` or `X-API-Key: <key>`. Unset means no outside callers. |
-| `INBOUND_SECRET` | string | none | Required by `/api/inbound` in the `x-inbound-secret` header. Unset means inbound email is refused. |
-| `ANTHROPIC_API_KEY` | string | none | Turns on Claude: the Operations assistant, and AI reading of replies the rules can't decide. Without it the app works exactly as before. |
-| `CRON_SECRET` | string | none | Required by `/api/cron/tick` as `Authorization: Bearer <secret>`. Vercel Cron sends it automatically. Unset means cron is refused. |
+| Variable | Needed for |
+| --- | --- |
+| `DATABASE_URL` | Postgres (Neon). Tables are created on first use. |
+| `SESSION_SECRET` | Signs sessions and RSVP links. 32+ random characters. |
+| `HOST_PASSWORD` | One-time setup: the first sign-in with it creates the owner account. |
+| `CRON_SECRET` | The daily job: reminders, closing windows, host digests. |
+| `API_KEY` | Scripts and the Claude Code agent (`X-API-Key` header). |
+| `EMAIL_MODE`, `RESEND_API_KEY`, `EMAIL_FROM`, `EMAIL_REPLY_TO` | Real email through Resend (`EMAIL_MODE=resend`). Otherwise email is simulated and kept in each event's outbox. |
+| `RESEND_WEBHOOK_SECRET` or `INBOUND_SECRET` | Guest replies by email at `/api/inbound` (signed Resend webhook, or any relay with the secret header). |
+| `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_WHATSAPP_FROM` | WhatsApp invitations and reminders. |
+| `ANTHROPIC_API_KEY` | The assistant and AI reply reading (`claude-opus-5-5`). |
+| `ALERT_WEBHOOK_URL` | Error alerts to Slack, Discord or Google Chat. |
+| `APP_URL` | Public URL for RSVP links (defaults to the Vercel production domain). |
 
-Copy `.env.example` to `.env.local` and fill in at least `HOST_PASSWORD` and `SESSION_SECRET` before running the app.
+The Settings page shows which of these are set.
 
-The three email options in the brief are all supported. Simulated email is the default for demos and tests. Resend gives real outbound mail. Inbound replies arrive at `/api/inbound` (see below), or are entered on the event page.
+## Security
 
-The two timing options are both supported. In **real time**, reminders and the window close follow the wall clock. Every page and API call first processes anything that is due, and `/api/cron/tick` does the same for quiet events. In **manual clock**, the host advances the clock with the +15/+30/+60 buttons, which makes a demo or an automated test deterministic.
+- Every page and API needs a signed-in host, or `API_KEY` for scripts. Each check fails closed when its secret is missing. Request headers like `Sec-Fetch-Site` never grant access.
+- Passwords are hashed with scrypt. Failed sign-ins are limited per account and per address.
+- RSVP links are HMAC-signed for each guest, so changing an ID in the URL doesn't work.
+- Inbound webhooks are signature-checked. Cron needs its secret.
+- The assistant can't send anything. It drafts proposals, and a signed-in host approves each one.
+- The audit log records sign-ins, event and guest changes, recorded answers, approvals and team changes.
 
-## Using it
+## Quality
 
-1. Sign in with `HOST_PASSWORD`. Every page and API call needs a signed-in host or the API key. The session lasts 12 hours. **Sign out** is in the header.
-2. Open the home page and upload the roster (`.xlsx`, the Basil & Brass template). Choose the timing mode.
-3. If the file is valid, every guest is invited at once and you land on the event page. If it is not valid, the page lists every problem, the host gets the same list by email, and no guest is contacted.
-4. The event page shows each guest's status, seats, dietary needs, and reminder count. It also shows the outbox and an activity log.
-5. Replies arrive by email at `/api/inbound`, or can be entered on the event page. When the window closes, the host receives the `Final headcount` email, and the page shows it.
+- 186 unit tests (Vitest) and 4 browser tests (Playwright). CI runs both on every push (`.github/workflows/ci.yml`).
+- An uptime check runs every 30 minutes (`uptime.yml`). `deploy.yml` deploys to Vercel after the tests pass, once `VERCEL_TOKEN`, `VERCEL_ORG_ID` and `VERCEL_PROJECT_ID` are set as repo secrets.
+- Accessibility: all text meets WCAG 2.2 AA contrast (measured). It also has keyboard navigation, a skip link, labelled controls, chart text alternatives and reduced motion.
 
-## Operations dashboard and agents
+## Design and research
 
-**Operations** (`/ops`, in the header) is the host's control room:
+- [Design rationale](docs/research/design-rationale.md), [personas](docs/research/personas.md), [journey map](docs/research/journey-map.md), [usability test plan](docs/research/usability-test-plan.md)
+- [Marking rubric and evidence map](docs/rubric.md)
+- Live style guide at `/design`
 
-- Key numbers across events: open events, reply rate, seats confirmed against capacity, and items that need attention.
-- **Needs attention**: a ranked list of what to act on. It covers silent VIPs (raised to high once half the window has passed), parties over capacity, unclear replies waiting on a clarification, guests who used up their reminders, and a low reply rate near close.
-- **Event health cards**: replies and seats as progress bars, silent VIPs, and an "Email digest to host" button.
-- **Service health**: deployment (environment, commit, branch, region), which secrets are configured, cron runs, Claude usage and recent errors.
+## Claude Code ops agent
 
-**Claude in the app** (needs `ANTHROPIC_API_KEY`, model `claude-opus-5-5`):
-
-- *Ask the assistant*: a chat on `/ops` that answers questions such as "which VIPs haven't replied?" or "summarise dietary needs for the caterer". It looks the answers up with read-only tools, so it can draft messages but never sends or changes anything. It runs inside the app (Messages API tool runner), because the event data lives in this server's memory.
-- *AI reply reading*: when the rules can't tell what a reply means, Claude reads it before a clarifying email goes out. Its answer is used only at 80% confidence or more. Those guests show a "Read by AI" badge, and the activity log records Claude's reason. If Claude is off, unsure or unreachable, the guest gets the clarifying email as before.
-
-**Daily digest**: the daily cron emails each open real-time event's host a status digest (`[EV-01] Daily RSVP digest: …`) listing what needs them. The host can also send one at any time from the dashboard.
-
-**Claude Code ops agent**: this repo ships an `rsvp-ops` subagent (`.claude/agents/`) and skill (`.claude/skills/`). In Claude Code, ask things like "who hasn't replied to EV-03?". Both use the command-line tool:
+This repo includes an `rsvp-ops` subagent and skill (`.claude/`), backed by `scripts/bb.mjs`:
 
 ```bash
-BB_URL=https://<your-app>.vercel.app BB_API_KEY=<API_KEY> node scripts/bb.mjs events
-node scripts/bb.mjs insights EV-03
-node scripts/bb.mjs guests EV-03 --status NO_REPLY --vip
+BB_URL=https://basil-brass-rsvp-one.vercel.app BB_API_KEY=<API_KEY> node scripts/bb.mjs events
 ```
 
-Run `node scripts/bb.mjs` for every command. Read commands are safe. The agent asks before any command that emails people or changes data.
-
-## Endpoints
-
-Every endpoint except sign-in needs a credential. Pages and `/api/*` accept the host's session cookie. `/api/*` also accepts `API_KEY`. `/api/inbound` takes `INBOUND_SECRET`, and `/api/cron/tick` takes `CRON_SECRET`. Each check fails closed when its secret is unset. A request header such as `Sec-Fetch-Site` never grants access by itself, because any script can set it. With a session cookie, a state-changing request that the browser marks as cross-site gets a `403`. The cookie is also `HttpOnly` and `SameSite=Lax`.
-
-| Method and path | Purpose |
-| --- | --- |
-| `POST /api/auth/login` | Sign-in form target (`password`, `next`). Sets the session cookie. |
-| `POST /api/auth/logout` | Clears the session cookie. |
-| `POST /api/events` | Multipart upload, field `file` (and optional `timeMode`). Returns `201` with the event, or `422` with every validation error. |
-| `GET /api/events` | Lists events on this instance. |
-| `GET /api/events/{id}` | Event state and outbox. Processes due reminders first. |
-| `POST /api/events/{id}/replies` | Body `{"guest": "G001" or email, "text": "..."}`. Records a reply. |
-| `POST /api/events/{id}/advance` | Manual-clock events only. Body `{"minutes": 15}`. |
-| `GET /api/events/{id}/headcount` | The final headcount as plain text, in the format the owner expects. `?format=json` returns structured data. `409` while the window is open. |
-| `POST /api/inbound` | Inbound email webhook. Accepts `{from, subject, text}` or Resend's `{type, data: {...}}`. The event comes from the `[EV-01]` tag in the subject, and the guest from the sender's address. |
-| `GET /api/cron/tick` | Brings all real-time events up to date and sends due daily digests. |
-| `GET /api/insights` | Health, numbers and recommended actions for all events, or one with `?event=EV-01`. |
-| `POST /api/events/{id}/digest` | Emails the host this event's digest now. |
-| `POST /api/agent` | Body `{"messages": [{"role": "user", "content": "..."}]}`. The assistant's reply. `503` without `ANTHROPIC_API_KEY`. |
-| `GET /api/health` | Public liveness check. Returns no event data. |
-
-### The headcount format
-
-The host email body starts with one line per guest, followed by the total and the dietary counts:
-
-```
-G001 | ATTENDING | 2
-G002 | DECLINED | 0
-G003 | WAITLISTED | 0
-G004 | NO_REPLY | 0
-
-Total headcount: 2
-Dietary requirements:
-vegetarian: 1
-```
-
-## How the rules are applied
-
-Each guest is invited once. Guests with no reply are reminded every `reminder_gap_minutes`, at most twice, and never once they have replied. A decline, or a request to be left alone, ends all contact. An unclear reply (for example "maybe") gets one clarifying email. If the answer is still unclear, the guest is counted as not attending and is not emailed again.
-
-Seats are guests plus plus-ones, capped at `venue_capacity`. At close, confirmed parties are seated in priority order: VIPs first, then by reply order. A party that does not fit is waitlisted and told so. A VIP with no reply at close is left out of the headcount, and the host receives an `ESCALATION [G004]` email at the same moment.
-
-Every subject starts with the event ID, such as `[EV-01]`, so threads can be matched.
+Read commands are safe. The agent asks before anything that emails people or changes data.
 
 ## Decisions where the brief was open
 
@@ -128,28 +100,23 @@ I made these choices so the rules could be applied. Each is a single change if t
 - **Dietary counts.** Each count is one per confirmed guest who named a requirement. Plus-ones were not asked about, so they are not counted.
 - **Unclear, then silent.** A guest who was clarified and never answered stays `NO_REPLY`. Only an answer that is still unclear counts as not attending.
 - **Opt-outs.** A guest who asks to be left alone is counted as declined and gets no acknowledgement email, because the brief says they should never be emailed again.
-- **Reply reading.** Replies are read by rules, not a language model. This is predictable and easy to test. When a reply is ambiguous, the system asks once rather than guessing.
-
-## Limitations
-
-The event store is in memory. On Vercel each serverless instance keeps its own copy, so a demo works, but events can disappear between requests on a cold instance. A production version would move the store to Postgres or Redis. The store is isolated in `lib/store.ts` and `lib/engine.ts`.
-
-Vercel's Hobby plan runs cron jobs once a day, so real-time reminders rely on the lazy check that runs on each request. On a quiet event, a visit to the event page or the cron endpoint triggers any due reminder. Pro plans can run `/api/cron/tick` every minute.
-
-Sign-in is a single shared host password, not per-user accounts, and failed attempts are only slowed down, not locked out. For real guest data, use a long password, or put the app behind your identity provider.
+- **Reply reading.** Rules read replies first, in English, Hinglish and Hindi, because they are predictable and easy to test. Only when the rules can't decide does Claude read the reply, and its answer is used only at 80% confidence or more. Otherwise the guest gets one clarifying email.
+- **Forecast.** It assumes replies arrive front-loaded (the share received by time w is 1-(1-w)²), blended with a typical 80% final reply rate early on. The yes-rate is smoothed toward 65%. It is capped at capacity, and the 90% range is always shown, so it never looks more certain than it is.
 
 ## Project layout
 
 ```
-app/                 pages (upload, event dashboard) and API routes
-lib/roster.ts        reads and validates the Excel roster
-lib/classify.ts      reads a reply: attending, declined, opt-out, or unclear, plus plus-ones and diet
-lib/engine.ts        the RSVP rules: invitations, reminders, clarifications, seating, escalation, headcount
-lib/email.ts         the single path for outgoing mail (simulated or Resend)
-lib/store.ts         in-memory events and outbox
-lib/insights.ts      event health, risks and recommended actions (dashboard, digest, assistant)
-lib/ai.ts            Claude: AI reply reading and the shared client
-lib/digest.ts        the host's daily digest
-scripts/bb.mjs       command line for the API (used by the Claude Code rsvp-ops agent)
-tests/               unit tests, including the supplied template as a fixture
+app/(app)/        host pages: overview, events, event detail, caterer pack, assistant, team, audit, settings
+app/(public)/     sign-in, guest RSVP, demo, design system
+app/api/          REST endpoints (see each route's header comment)
+components/       shell, charts, guest board, wizard, RSVP form, chat
+lib/engine.ts     the RSVP rules
+lib/store.ts      Postgres or in-memory storage with per-event locking
+lib/messaging.ts  email (Resend) and WhatsApp (Twilio), delivered after each change is saved
+lib/forecast.ts   headcount forecast
+lib/insights.ts   event health and recommended actions
+lib/classify.ts   reply reading (English, Hinglish, Hindi)
+lib/ai.ts         Claude reply reading
+docs/             research, design rationale, rubric, demo video
+e2e/, tests/      browser and unit tests
 ```

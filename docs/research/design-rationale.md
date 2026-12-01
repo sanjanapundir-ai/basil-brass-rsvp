@@ -22,10 +22,10 @@ Persona references below use the names from [personas.md](personas.md).
 | Token | Hex | Use | Contrast on cream |
 | --- | --- | --- | --- |
 | `--basil` | `#1F4D3E` | Primary actions, headings, active nav, the capacity meter fill | 9.0:1 |
-| `--brass` | `#B08D57` | Decorative rules, icons, the countdown ring, focus ring outline, badges with a text label | 2.9:1 (not used for body text) |
-| `--brass-ink` | `#7A5C2E` | Brass-coloured text, such as small labels and links in brass contexts | 5.8:1 |
-| `--paper` | `#FBF8F1` | Page background | |
-| `--ink` | `#1A1F1C` | Body text | 15.8:1 |
+| `--brass` | `#B08D57` | Decorative rules, icons, the countdown ring, focus ring outline, badges with a text label | 2.7:1 (not used for body text) |
+| `--brass-ink` | `#7A5C2E` | Brass-coloured text, such as small labels and links in brass contexts | 5.5:1 |
+| `--paper` | `#F6F1E6` | Page background | |
+| `--ink` | `#1A1F1C` | Body text | 14.8:1 |
 | `--ink-muted` | `#5C6660` | Secondary text, timestamps | 5.6:1 |
 
 Status colours follow the same muted tone and always come with a text label or icon, never colour alone: attending (basil), declined (warm grey), no reply (brass outline), needs attention (a deep terracotta).
@@ -38,13 +38,13 @@ Status colours follow the same muted tone and always come with a text label or i
 | `--surface-raised` | `#1E2320` | Cards, drawers, menus | |
 | `--text` | `#ECE6D8` | Body text (warm cream) | 14.4:1 on surface |
 | `--text-muted` | `#9AA39D` | Secondary text | 6.2:1 on raised |
-| `--brass` | `#C9A66B` | Accents, active nav, focus ring, key numbers | 7.8:1 on surface |
+| `--brass` | `#C9A66B` | Accents, active nav, focus ring, key numbers | 8.0:1 on background |
 
 Dark mode follows the system setting and can be overridden in Settings. Brass becomes the main accent in dark mode because green on charcoal loses contrast.
 
 **Why:** Priya works late in event week, often on her phone at night. A true dark mode cuts glare without losing the brand. The cream and basil pairing passes AA comfortably for long reading sessions on desktop.
 
-**Brass on cream is 2.9:1.** It fails AA for text, so we use it only for decoration and non-text indicators that also carry a label. Text in brass uses `--brass-ink` instead.
+**Brass on cream is 2.7:1.** It fails AA for text, so we use it only for decoration and non-text indicators that also carry a label. Text in brass uses `--brass-ink` instead.
 
 ---
 

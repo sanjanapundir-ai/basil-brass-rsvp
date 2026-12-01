@@ -1,5 +1,6 @@
 import { config } from './config';
 import { nowFor, type EventRecord, type GuestState } from './engine';
+import { forecastEvent, type Forecast } from './forecast';
 
 /**
  * Turns an event's raw state into what a host needs to know: how replies are going,
@@ -50,6 +51,7 @@ export interface EventInsights {
   remindersExhausted: GuestRef[];
   diet: Record<string, number>;
   actions: Action[];
+  forecast: Forecast;
 }
 
 const MIN = 60_000;
@@ -177,8 +179,10 @@ export function eventInsights(ev: EventRecord): EventInsights {
     remindersExhausted,
     diet,
     actions,
+    forecast: forecastEvent(ev),
   };
 }
+
 
 export interface PortfolioInsights {
   events: EventInsights[];
@@ -222,6 +226,7 @@ export function formatDigest(i: EventInsights): string {
     `Replies: ${pct(i.responseRate)} answered (${i.counts.attending} attending, ${i.counts.declined} declined, ${i.counts.noReply} waiting)`,
     `Seats: ${i.seatsConfirmed} of ${i.capacity} confirmed (${pct(i.fill)})`,
     `Window: closes in ${i.minutesToClose} min`,
+    i.forecast.final ? '' : `Forecast: about ${i.forecast.expected} seats at close (90% range ${i.forecast.low} to ${i.forecast.high})`,
     '',
   ];
   if (i.actions.length) {

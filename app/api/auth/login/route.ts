@@ -39,7 +39,8 @@ export async function POST(request: Request) {
 
   let user = await authenticate(email, password);
   if (!user && (await countUsers()) === 0 && passwordMatches(password)) {
-    user = await createUser({ email, name: email.split('@')[0], role: 'owner', password });
+    const local = email.split('@')[0].split(/[._-]/)[0];
+    user = await createUser({ email, name: local.charAt(0).toUpperCase() + local.slice(1), role: 'owner', password });
     await audit(email, 'account.owner-created');
   }
 
