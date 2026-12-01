@@ -8,9 +8,9 @@ export default function DemoPage() {
   return (
     <PublicFrame wide>
       <span className="eyebrow">Product tour</span>
-      <h1 style={{ margin: '8px 0 12px' }}>See it in 50 seconds</h1>
+      <h1 style={{ margin: '8px 0 12px' }}>See it in 90 seconds</h1>
       <p className="lead">
-        Host sign-in, the operations dashboard, an event’s guests and outbox, and uploading a guest list. Recorded on
+        Sign-in, the overview, an event and its guests, creating an event, a guest answering on a phone, the caterer pack and dark mode. Recorded on
         sample data; no real guests.
       </p>
       <section className="card" style={{ padding: 10 }}>

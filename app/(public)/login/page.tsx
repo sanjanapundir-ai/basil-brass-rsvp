@@ -36,7 +36,7 @@ export default async function LoginPage({ searchParams }: { searchParams: { next
           </p>
         </div>
         <p style={{ fontSize: 13, color: '#9fbfae', margin: 0 }}>
-          Guest lists are private. <Link href="/demo" style={{ color: '#e2c48f' }}>Watch the 50-second demo</Link>
+          Guest lists are private. <Link href="/demo" style={{ color: '#e2c48f' }}>Watch the 90-second demo</Link>
         </p>
         <MenuCard className="menu-card" />
       </section>
