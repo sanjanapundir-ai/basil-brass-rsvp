@@ -20,7 +20,7 @@ export default function DemoPage() {
       </section>
       <p className="subtle">
         Source: <a href="https://github.com/sanjanapundir-ai/basil-brass-rsvp">github.com/sanjanapundir-ai/basil-brass-rsvp</a> ·
-        <a href="/">Open the studio</a>
+        <a href="/overview">Open the studio</a>
       </p>
     </PublicFrame>
   );

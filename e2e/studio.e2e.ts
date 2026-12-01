@@ -4,7 +4,10 @@ test.describe.configure({ mode: 'serial' });
 
 test('the studio opens without signing in', async ({ page, request }) => {
   await page.goto('/');
-  await expect(page).toHaveURL('/');
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('Every seat');
+  await expect(page.getByLabel('Work email')).toHaveCount(0);
+  await page.getByRole('link', { name: /Today’s overview/ }).click();
+  await expect(page).toHaveURL('/overview');
   await expect(page.getByRole('heading', { level: 1 })).toContainText('first event');
   expect((await request.get('/api/insights')).status()).toBe(200);
 });

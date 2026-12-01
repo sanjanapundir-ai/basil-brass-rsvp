@@ -18,7 +18,7 @@ export interface ShellProps {
 }
 
 const NAV = [
-  { href: '/', label: 'Overview', icon: IconOverview },
+  { href: '/overview', label: 'Overview', icon: IconOverview },
   { href: '/events', label: 'Events', icon: IconEvents },
   { href: '/assistant', label: 'Assistant', icon: IconSpark },
 ];
@@ -89,14 +89,14 @@ export default function Shell({ user, events, attention, aiEnabled, children }: 
     };
   }, []);
 
-  const isActive = (href: string) => (href === '/' ? pathname === '/' : pathname.startsWith(href));
+  const isActive = (href: string) => pathname === href || (href !== '/events/new' && pathname.startsWith(`${href}/`));
   const initials = (user.name || user.email).split(/[\s.@]+/).filter(Boolean).slice(0, 2).map((s) => s[0]?.toUpperCase()).join('');
 
   const navLink = ({ href, label, icon: Icon }: (typeof NAV)[number]) => (
     <Link key={href} href={href} aria-current={isActive(href) ? 'page' : undefined}>
       <Icon />
       {label}
-      {href === '/' && attention > 0 && <span className="count" aria-label={`${attention} need attention`}>{attention}</span>}
+      {href === '/overview' && attention > 0 && <span className="count" aria-label={`${attention} need attention`}>{attention}</span>}
     </Link>
   );
 
@@ -189,7 +189,8 @@ function CommandPalette({ events, onClose, onRun }: { events: ShellProps['events
 
   const items = useMemo(() => {
     const all = [
-      { group: 'Go to', label: 'Overview', cmd: '/' },
+      { group: 'Go to', label: 'Home', cmd: '/' },
+      { group: 'Go to', label: 'Overview', cmd: '/overview' },
       { group: 'Go to', label: 'Events', cmd: '/events' },
       { group: 'Go to', label: 'Assistant', cmd: '/assistant' },
       { group: 'Go to', label: 'Audit log', cmd: '/audit' },

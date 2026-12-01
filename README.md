@@ -11,7 +11,8 @@ Built with Next.js 14 (App Router) and TypeScript, Postgres on Neon, deployed on
 ## What it does
 
 **For the host**
-- **Overview.** A one-line briefing ("3 events running. 2 things need you today."), plus key numbers with trends and a headcount forecast with a 90% range. It also shows a ranked list of what needs attention and a spotlight on the event closing soonest.
+- **Home.** The "Every seat, accounted for" front page with tabs into the studio. Guest lists stay out of sight until you open them.
+- **Overview** (`/overview`). A one-line briefing ("3 events running. 2 things need you today."), plus key numbers with trends and a headcount forecast with a 90% range. It also shows a ranked list of what needs attention and a spotlight on the event closing soonest.
 - **Create an event** in three steps, with a live preview of the invitation. Or upload the Excel roster, or run a sample event.
 - **Event page.** Forecast chart, countdown ring, capacity and reply meters, and diet totals. The guest list has search, filters and sorting. Each guest opens in a drawer showing their whole conversation, their personal RSVP link, and controls to record an answer or edit details. There are also tabs for messages, activity and settings.
 - **Caterer pack.** A print-ready A4 brief (or CSV) with seats and the diet split. The host forwards it; the app never contacts the caterer.
@@ -107,7 +108,7 @@ I made these choices so the rules could be applied. Each is a single change if t
 
 ```
 app/(app)/        studio pages: overview, events, event detail, caterer pack, assistant, audit, settings
-app/(public)/     guest RSVP, demo, design system
+app/(public)/     home page, guest RSVP, demo, design system
 app/api/          REST endpoints (see each route's header comment)
 components/       shell, charts, guest board, wizard, RSVP form, chat
 lib/engine.ts     the RSVP rules
