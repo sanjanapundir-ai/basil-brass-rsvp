@@ -16,7 +16,7 @@ Built with Next.js 14 (App Router) and TypeScript, Postgres on Neon, deployed on
 - **Event page.** Forecast chart, countdown ring, capacity and reply meters, and diet totals. The guest list has search, filters and sorting. Each guest opens in a drawer showing their whole conversation, their personal RSVP link, and controls to record an answer or edit details. There are also tabs for messages, activity and settings.
 - **Caterer pack.** A print-ready A4 brief (or CSV) with seats and the diet split. The host forwards it; the app never contacts the caterer.
 - **Assistant (Claude).** Answers questions about any event and drafts personal messages that go out only when the host approves them.
-- **Team and audit log.** Personal accounts for each host. Every change is logged with who made it.
+- **Audit log.** Every change is logged: host actions, guest answers and assistant approvals.
 
 **For guests**
 - **One-click RSVP.** Each email carries a personal, signed link to a mobile-first invitation card: accept or decline, a guest stepper, diet chips, a note for the chef, and "Add to calendar". No sign-in needed.
@@ -33,9 +33,9 @@ Built with Next.js 14 (App Router) and TypeScript, Postgres on Neon, deployed on
 
 ```bash
 npm install
-cp .env.example .env.local   # set SESSION_SECRET and HOST_PASSWORD at least
-npm run dev                  # http://localhost:3000, then sign in with any email + HOST_PASSWORD
-npm test                     # 186 unit tests
+cp .env.example .env.local   # set SESSION_SECRET at least
+npm run dev                  # http://localhost:3000 (no sign-in)
+npm test                     # unit tests
 npm run build && npm run test:e2e   # browser tests (Playwright)
 ```
 
@@ -46,8 +46,7 @@ Without `DATABASE_URL`, data lives in memory, which is handy for trying it out.
 | Variable | Needed for |
 | --- | --- |
 | `DATABASE_URL` | Postgres (Neon). Tables are created on first use. |
-| `SESSION_SECRET` | Signs sessions and RSVP links. 32+ random characters. |
-| `HOST_PASSWORD` | One-time setup: the first sign-in with it creates the owner account. |
+| `SESSION_SECRET` | Signs guests' RSVP links. 32+ random characters. |
 | `CRON_SECRET` | The daily job: reminders, closing windows, host digests. |
 | `API_KEY` | Scripts and the Claude Code agent (`X-API-Key` header). |
 | `EMAIL_MODE`, `RESEND_API_KEY`, `EMAIL_FROM`, `EMAIL_REPLY_TO` | Real email through Resend (`EMAIL_MODE=resend`). Otherwise email is simulated and kept in each event's outbox. |
@@ -59,19 +58,20 @@ Without `DATABASE_URL`, data lives in memory, which is handy for trying it out.
 
 The Settings page shows which of these are set.
 
-## Security
+## Access
 
-- Every page and API needs a signed-in host, or `API_KEY` for scripts. Each check fails closed when its secret is missing. Request headers like `Sec-Fetch-Site` never grant access.
-- Passwords are hashed with scrypt. Failed sign-ins are limited per account and per address.
-- RSVP links are HMAC-signed for each guest, so changing an ID in the URL doesn't work.
-- Inbound webhooks are signature-checked. Cron needs its secret.
-- The assistant can't send anything. It drafts proposals, and a signed-in host approves each one.
-- The audit log records sign-ins, event and guest changes, recorded answers, approvals and team changes.
+The studio is open: there is no sign-in, so anyone with the link can use it. That suits a demo on sample data. Before real guest data or real email (Resend), put it behind access control, for example Vercel's Deployment Protection, so outsiders can't read guest details or send messages.
+
+What stays protected:
+- Guest RSVP links are HMAC-signed for each guest, so changing an ID in the URL doesn't work.
+- The inbound email webhook needs its secret (or a valid Resend signature). The daily cron needs `CRON_SECRET`. Both fail closed.
+- The assistant can't send anything on its own. It drafts proposals, and each one needs approval in the app.
+- The audit log records event and guest changes, guest answers and approvals.
 
 ## Quality
 
-- 186 unit tests (Vitest) and 4 browser tests (Playwright). CI runs both on every push (`.github/workflows/ci.yml`).
-- An uptime check runs every 30 minutes (`uptime.yml`). `deploy.yml` deploys to Vercel after the tests pass, once `VERCEL_TOKEN`, `VERCEL_ORG_ID` and `VERCEL_PROJECT_ID` are set as repo secrets.
+- 177 unit tests (Vitest) and 3 browser tests (Playwright). The CI workflow runs both (it's stored in `ci/workflows/`; see `ci/README.md` to switch it on).
+- `uptime.yml` checks the live site every 30 minutes. `deploy.yml` deploys to Vercel after the tests pass, once `VERCEL_TOKEN`, `VERCEL_ORG_ID` and `VERCEL_PROJECT_ID` are set as repo secrets.
 - Accessibility: all text meets WCAG 2.2 AA contrast (measured). It also has keyboard navigation, a skip link, labelled controls, chart text alternatives and reduced motion.
 
 ## Design and research
@@ -106,8 +106,8 @@ I made these choices so the rules could be applied. Each is a single change if t
 ## Project layout
 
 ```
-app/(app)/        host pages: overview, events, event detail, caterer pack, assistant, team, audit, settings
-app/(public)/     sign-in, guest RSVP, demo, design system
+app/(app)/        studio pages: overview, events, event detail, caterer pack, assistant, audit, settings
+app/(public)/     guest RSVP, demo, design system
 app/api/          REST endpoints (see each route's header comment)
 components/       shell, charts, guest board, wizard, RSVP form, chat
 lib/engine.ts     the RSVP rules

@@ -13,7 +13,6 @@ export default defineConfig({
     timeout: 120_000,
     env: {
       DATABASE_URL: '',
-      HOST_PASSWORD: 'e2e-setup-password',
       SESSION_SECRET: 'e2e-session-secret-0123456789abcdef0123456789',
       API_KEY: 'e2e-api-key',
       CRON_SECRET: 'e2e-cron',

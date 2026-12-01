@@ -1,11 +1,9 @@
 import type { Metadata } from 'next';
-import PasswordForm from '@/components/PasswordForm';
 import { aiEnabled, AI_MODEL } from '@/lib/ai';
 import { config } from '@/lib/config';
 import { dbEnabled } from '@/lib/db';
 import { ago, when } from '@/lib/format';
 import { whatsappEnabled } from '@/lib/messaging';
-import { requireUser } from '@/lib/session';
 import { recentOps, telemetry, type CronRun, type ErrorEntry } from '@/lib/telemetry';
 
 export const dynamic = 'force-dynamic';
@@ -22,7 +20,6 @@ function Check({ ok, label, hint }: { ok: boolean; label: string; hint: string }
 }
 
 export default async function SettingsPage() {
-  const user = await requireUser('/settings');
   const [cron, errors] = await Promise.all([recentOps<CronRun>('cron', 6), recentOps<ErrorEntry>('error', 8)]);
   const env = process.env.VERCEL_ENV ?? 'local';
   const sha = process.env.VERCEL_GIT_COMMIT_SHA;
@@ -35,26 +32,16 @@ export default async function SettingsPage() {
         <div>
           <span className="eyebrow">Studio</span>
           <h1>Settings</h1>
-          <p className="lead">Your account, and how the service is running.</p>
+          <p className="lead">How the service is set up and running.</p>
         </div>
       </div>
 
-      <div className="split">
-        <section className="card">
-          <div className="card-head"><h3>Your account</h3></div>
-          <dl className="kv" style={{ marginBottom: 20 }}>
-            <dt>Name</dt><dd>{user.name}</dd>
-            <dt>Email</dt><dd>{user.email}</dd>
-            <dt>Role</dt><dd style={{ textTransform: 'capitalize' }}>{user.role}</dd>
-          </dl>
-          <PasswordForm />
-        </section>
-
+      <div>
         <section className="card">
           <div className="card-head"><h3>Configuration</h3></div>
           <ul className="checks">
             <Check ok={dbEnabled()} label="Database" hint={dbEnabled() ? 'Postgres (Neon): events survive restarts' : 'In memory: set DATABASE_URL to keep data'} />
-            <Check ok={Boolean(process.env.SESSION_SECRET)} label="Host sign-in" hint="Personal accounts, rate-limited" />
+            <Check ok={Boolean(process.env.SESSION_SECRET || process.env.RSVP_SECRET)} label="Signed RSVP links" hint="SESSION_SECRET or RSVP_SECRET: guests can only answer for themselves" />
             <Check ok={Boolean(process.env.CRON_SECRET)} label="Daily cron" hint="Reminders, closing and digests" />
             <Check ok={config.emailMode === 'resend'} label="Real email delivery" hint={config.emailMode === 'resend' ? 'Resend' : 'Simulated: messages are kept in each event’s outbox'} />
             <Check ok={Boolean(process.env.RESEND_WEBHOOK_SECRET || process.env.INBOUND_SECRET)} label="Inbound email replies" hint={process.env.RESEND_WEBHOOK_SECRET ? 'Resend webhook, signature checked' : 'INBOUND_SECRET relay, or RESEND_WEBHOOK_SECRET'} />

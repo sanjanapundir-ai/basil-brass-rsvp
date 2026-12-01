@@ -7,7 +7,6 @@ import { IconAlert, IconChevron, IconClock, IconEvents, IconPlus } from '@/compo
 import { listEvents, nowFor, type EventRecord } from '@/lib/engine';
 import { closesIn, HEALTH_LABEL } from '@/lib/format';
 import { portfolioInsights, type Severity } from '@/lib/insights';
-import { currentUser } from '@/lib/session';
 
 export const dynamic = 'force-dynamic';
 export const metadata: Metadata = { title: 'Overview' };
@@ -35,7 +34,6 @@ function trend(events: EventRecord[], pick: (p: NonNullable<EventRecord['timelin
 const SEV_LABEL: Record<Severity, string> = { high: 'High priority', medium: 'Medium priority', low: 'Low priority' };
 
 export default async function Overview() {
-  const user = await currentUser();
   const events = await listEvents();
   const p = portfolioInsights(events);
   const t = p.totals;
@@ -45,7 +43,6 @@ export default async function Overview() {
   const forecastLow = open.reduce((n, e) => n + e.forecast.low, 0);
   const forecastHigh = open.reduce((n, e) => n + e.forecast.high, 0);
   const high = p.actions.filter((a) => a.severity === 'high').length;
-  const firstName = (user?.name ?? '').split(/[\s.]+/)[0];
   const byId = new Map(events.map((e) => [e.id, e]));
   const spotlight = open.slice().sort((a, b) => a.minutesToClose - b.minutesToClose)[0];
   const spotEv = spotlight ? byId.get(spotlight.eventId)! : undefined;
@@ -62,7 +59,7 @@ export default async function Overview() {
   return (
     <>
       <section className="briefing">
-        <span className="eyebrow">{greeting()}{firstName ? `, ${firstName}` : ''}</span>
+        <span className="eyebrow">{greeting()}</span>
         <h1 style={{ marginTop: 10 }}>{headline}</h1>
         <p>
           {t.events === 0

@@ -38,7 +38,7 @@ export default async function NewEventPage({ searchParams }: { searchParams: { t
           <Link key={t.key} href={t.key === 'build' ? '/events/new' : `/events/new?tab=${t.key}`} aria-current={tab === t.key ? 'page' : undefined}>{t.label}</Link>
         ))}
       </nav>
-      {tab === 'build' && <NewEventWizard suggestedId={suggestedId} hostEmail={user?.email ?? ''} />}
+      {tab === 'build' && <NewEventWizard suggestedId={suggestedId} hostEmail={/@/.test(user.email) ? user.email : ''} />}
       {tab === 'upload' && (
         <section className="card" style={{ maxWidth: 720 }}>
           <div className="card-head"><h3>Upload the Basil &amp; Brass roster</h3></div>

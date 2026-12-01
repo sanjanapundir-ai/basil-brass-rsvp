@@ -2,33 +2,19 @@ import { expect, test } from '@playwright/test';
 
 test.describe.configure({ mode: 'serial' });
 
-const OWNER = { email: 'owner@e2e.example', password: 'e2e-setup-password' };
-
-async function signIn(page: import('@playwright/test').Page) {
-  await page.goto('/login');
-  await page.getByLabel('Work email').fill(OWNER.email);
-  await page.getByLabel('Password').fill(OWNER.password);
-  await page.getByRole('button', { name: /sign in/i }).click();
+test('the studio opens without signing in', async ({ page, request }) => {
+  await page.goto('/');
   await expect(page).toHaveURL('/');
-}
-
-test('pages need a signed-in host', async ({ page, request }) => {
-  await page.goto('/events');
-  await expect(page).toHaveURL(/\/login\?next=%2Fevents/);
-  expect((await request.get('/api/insights', { headers: { 'Sec-Fetch-Site': 'same-origin' } })).status()).toBe(401);
-});
-
-test('first sign-in creates the owner and opens the overview', async ({ page }) => {
-  await signIn(page);
   await expect(page.getByRole('heading', { level: 1 })).toContainText('first event');
+  expect((await request.get('/api/insights')).status()).toBe(200);
 });
 
 test('host creates an event in the wizard and a guest answers by link', async ({ page, browser }) => {
-  await signIn(page);
   await page.goto('/events/new');
   await page.getByLabel('Event name').fill('E2E Gala');
   await page.getByLabel('Venue', { exact: true }).fill('The Test Hall');
   await page.getByLabel('Venue capacity').fill('10');
+  await page.getByLabel('Host email').fill('host@e2e.example');
   await page.getByRole('button', { name: 'Continue to guests' }).click();
   await page.getByLabel('Guests, one per line').fill('Asha Rao, asha@example.com, VIP\nBen Das, ben@example.com');
   await page.getByRole('button', { name: /Review 2 guests/ }).click();

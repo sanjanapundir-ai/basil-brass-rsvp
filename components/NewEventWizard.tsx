@@ -92,7 +92,7 @@ export default function NewEventWizard({ suggestedId, hostEmail }: { suggestedId
               <div className="field"><label htmlFor="w-cap">Venue capacity</label><input id="w-cap" type="number" min={1} value={d.capacity} onChange={(e) => setD({ ...d, capacity: e.target.value })} required /><p className="field-hint">Seats, including plus-ones.</p></div>
               <div className="field"><label htmlFor="w-id">Event ID</label><input id="w-id" type="text" value={d.id} onChange={(e) => setD({ ...d, id: e.target.value })} required pattern="[A-Za-z0-9-]{2,20}" /><p className="field-hint">Goes in every subject line, e.g. [{d.id || 'EV-01'}].</p></div>
             </div>
-            <div className="field"><label htmlFor="w-host">Host email</label><input id="w-host" type="email" value={d.hostEmail} onChange={(e) => setD({ ...d, hostEmail: e.target.value })} required /><p className="field-hint">Receives escalations, daily digests and the final headcount.</p></div>
+            <div className="field"><label htmlFor="w-host">Host email</label><input id="w-host" type="email" value={d.hostEmail} onChange={(e) => setD({ ...d, hostEmail: e.target.value })} placeholder="you@yourcompany.com" required /><p className="field-hint">Receives escalations, daily digests and the final headcount.</p></div>
             <fieldset className="field" style={{ border: 0, padding: 0 }}>
               <legend style={{ fontWeight: 600, fontSize: 13, color: 'var(--ink-2)', marginBottom: 8 }}>RSVP window</legend>
               <div className="chips">

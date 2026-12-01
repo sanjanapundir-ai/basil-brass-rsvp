@@ -138,7 +138,7 @@ export default function DesignPage() {
           <li>Guest pages are mobile-first with 44 px touch targets.</li>
         </ul>
       </section>
-      <p className="subtle" style={{ marginTop: 24 }}><Link href="/demo">Watch the demo</Link> · <Link href="/login">Sign in to the studio</Link></p>
+      <p className="subtle" style={{ marginTop: 24 }}><Link href="/demo">Watch the demo</Link> · <Link href="/">Open the studio</Link></p>
     </PublicFrame>
   );
 }

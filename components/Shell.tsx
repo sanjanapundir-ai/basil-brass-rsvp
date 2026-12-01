@@ -5,8 +5,8 @@ import { usePathname, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import AgentChat from './AgentChat';
 import {
-  BrandMark, IconAudit, IconEvents, IconLogout, IconMenu, IconMoon, IconOverview, IconPlus, IconSearch,
-  IconSettings, IconSpark, IconSun, IconTeam, IconX,
+  BrandMark, IconAudit, IconEvents, IconMenu, IconMoon, IconOverview, IconPlus, IconSearch,
+  IconSettings, IconSpark, IconSun, IconX,
 } from './Icons';
 
 export interface ShellProps {
@@ -23,7 +23,6 @@ const NAV = [
   { href: '/assistant', label: 'Assistant', icon: IconSpark },
 ];
 const NAV_ADMIN = [
-  { href: '/team', label: 'Team', icon: IconTeam },
   { href: '/audit', label: 'Audit log', icon: IconAudit },
   { href: '/settings', label: 'Settings', icon: IconSettings },
 ];
@@ -116,18 +115,15 @@ export default function Shell({ user, events, attention, aiEnabled, children }: 
         <nav className="nav">{NAV.map(navLink)}</nav>
         <nav className="nav" aria-label="Administration">
           <span className="nav-label">Studio</span>
-          {NAV_ADMIN.filter((n) => n.href !== '/team' || user.role === 'owner').map(navLink)}
+          {NAV_ADMIN.map(navLink)}
         </nav>
         <div className="sidebar-foot">
           <div className="me">
             <span className="avatar" aria-hidden>{initials || '?'}</span>
             <div style={{ minWidth: 0 }}>
               <div className="me-name">{user.name}</div>
-              <div className="me-role">{user.role}</div>
+              <div className="me-role">Basil &amp; Brass</div>
             </div>
-            <form method="post" action="/api/auth/logout" style={{ marginLeft: 'auto' }}>
-              <button type="submit" className="ghost icon" title="Sign out" aria-label="Sign out"><IconLogout /></button>
-            </form>
           </div>
         </div>
       </aside>
@@ -196,7 +192,6 @@ function CommandPalette({ events, onClose, onRun }: { events: ShellProps['events
       { group: 'Go to', label: 'Overview', cmd: '/' },
       { group: 'Go to', label: 'Events', cmd: '/events' },
       { group: 'Go to', label: 'Assistant', cmd: '/assistant' },
-      { group: 'Go to', label: 'Team', cmd: '/team' },
       { group: 'Go to', label: 'Audit log', cmd: '/audit' },
       { group: 'Go to', label: 'Settings and service health', cmd: '/settings' },
       { group: 'Go to', label: 'Design system', cmd: '/design' },
