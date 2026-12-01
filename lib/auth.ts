@@ -2,8 +2,9 @@
  * Host sign-in and secret checks. Runs in both the Edge runtime (middleware) and Node (route handlers),
  * so it uses only Web Crypto and plain string work.
  *
- * The host signs in with HOST_PASSWORD. A successful sign-in sets an HttpOnly cookie holding
- * "<expiry>.<signature>", where the signature is an HMAC-SHA256 of the expiry keyed by SESSION_SECRET.
+ * Hosts sign in with their own email and password (see accounts.ts); the first sign-in uses HOST_PASSWORD
+ * and creates the owner. A successful sign-in sets an HttpOnly cookie holding "<userId>.<expiry>.<signature>",
+ * where the signature is an HMAC-SHA256 of both, keyed by SESSION_SECRET.
  * Nothing in a request header alone can stand in for that cookie or for API_KEY.
  */
 
@@ -19,10 +20,10 @@ export function secretsMatch(provided: string | null | undefined, expected: stri
   return diff === 0;
 }
 
-/** The signing key. Sign-in is disabled (fails closed) when either variable is missing or the secret is short. */
+/** The signing key. Sign-in is disabled (fails closed) when SESSION_SECRET is missing or short. */
 function signingSecret(): string | null {
   const secret = process.env.SESSION_SECRET;
-  if (!process.env.HOST_PASSWORD || !secret || secret.length < 32) return null;
+  if (!secret || secret.length < 32) return null;
   return secret;
 }
 
@@ -39,23 +40,28 @@ async function hmacHex(secret: string, message: string): Promise<string> {
   return Array.from(new Uint8Array(sig), (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-/** Makes a session token that expires `ttlSeconds` from `now` (milliseconds). */
-export async function createSessionToken(now = Date.now(), ttlSeconds = SESSION_TTL_SECONDS): Promise<string> {
+/** Makes a session token for a user that expires `ttlSeconds` from `now` (milliseconds). */
+export async function createSessionToken(userId: string, now = Date.now(), ttlSeconds = SESSION_TTL_SECONDS): Promise<string> {
   const secret = signingSecret();
-  if (!secret) throw new Error('Sign-in is not configured: set HOST_PASSWORD and SESSION_SECRET (32+ characters).');
+  if (!secret) throw new Error('Sign-in is not configured: set SESSION_SECRET (32+ characters).');
+  if (!/^[a-z0-9]{1,40}$/.test(userId)) throw new Error('Bad user id.');
   const expires = Math.floor(now / 1000) + ttlSeconds;
-  return `${expires}.${await hmacHex(secret, `host-session:${expires}`)}`;
+  return `${userId}.${expires}.${await hmacHex(secret, `host-session:${userId}:${expires}`)}`;
 }
 
-/** True when the token was signed with the current SESSION_SECRET and has not expired. */
-export async function verifySessionToken(token: string | null | undefined, now = Date.now()): Promise<boolean> {
+/** The user ID in a token signed with the current SESSION_SECRET that has not expired, or null. */
+export async function sessionUserId(token: string | null | undefined, now = Date.now()): Promise<string | null> {
   const secret = signingSecret();
-  if (!secret || !token) return false;
-  const match = /^(\d{1,12})\.([0-9a-f]{64})$/.exec(token);
-  if (!match) return false;
-  const expires = Number(match[1]);
-  if (expires * 1000 <= now) return false;
-  return secretsMatch(match[2], await hmacHex(secret, `host-session:${expires}`));
+  if (!secret || !token) return null;
+  const match = /^([a-z0-9]{1,40})\.(\d{1,12})\.([0-9a-f]{64})$/.exec(token);
+  if (!match) return null;
+  const expires = Number(match[2]);
+  if (expires * 1000 <= now) return null;
+  return secretsMatch(match[3], await hmacHex(secret, `host-session:${match[1]}:${expires}`)) ? match[1] : null;
+}
+
+export async function verifySessionToken(token: string | null | undefined, now = Date.now()): Promise<boolean> {
+  return (await sessionUserId(token, now)) !== null;
 }
 
 export function passwordMatches(provided: string | null | undefined): boolean {

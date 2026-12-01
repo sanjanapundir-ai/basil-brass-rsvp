@@ -1,20 +1,19 @@
 import { NextResponse } from 'next/server';
 import { config, type TimeMode } from '@/lib/config';
-import { sendMail } from '@/lib/email';
-import { createEvent, getEvent, RsvpError } from '@/lib/engine';
+import { audit } from '@/lib/audit';
+import { createEvent, listEvents } from '@/lib/engine';
 import { errorResponse } from '@/lib/http';
-import { events } from '@/lib/store';
+import { sendStandalone } from '@/lib/messaging';
+import { actorFor } from '@/lib/session';
 import { validateRoster } from '@/lib/roster';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
 
-/** Lists the events held by this instance. */
+/** Lists every event. */
 export async function GET() {
   const list = [];
-  for (const id of events.keys()) {
-    const ev = await getEvent(id);
-    if (!ev) continue;
+  for (const ev of await listEvents()) {
     list.push({
       id: ev.id,
       name: ev.name,
@@ -52,7 +51,7 @@ export async function POST(request: Request) {
     if (!result.ok) {
       let notified = false;
       if (result.hostEmail) {
-        await sendMail({
+        await sendStandalone({
           eventId: result.eventId ?? 'NO-EVENT-ID',
           to: result.hostEmail,
           subject: `[${result.eventId ?? 'NO-EVENT-ID'}] Upload problem: the guest list was not sent`,
@@ -67,7 +66,11 @@ export async function POST(request: Request) {
       return NextResponse.json({ ok: false, errors: result.errors, hostNotified: notified }, { status: 422 });
     }
 
-    const ev = await createEvent(result.roster, timeMode, result.warnings);
+    const actor = await actorFor(request);
+    const venue = String(form.get('venue') ?? '').trim() || undefined;
+    const eventDate = String(form.get('eventDate') ?? '').trim() || undefined;
+    const ev = await createEvent(result.roster, timeMode, result.warnings, { venue, eventDate, createdBy: actor.label });
+    await audit(actor.label, 'event.created', ev.id, `${ev.guests.length} guests invited (${timeMode} time)`);
     return NextResponse.json(
       {
         ok: true,

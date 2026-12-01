@@ -52,14 +52,14 @@ describe('API access', () => {
   });
 
   it('accepts a signed-in host', async () => {
-    const cookie = await createSessionToken();
+    const cookie = await createSessionToken('u1');
     expect(passedThrough(await middleware(req('/api/events', { cookie })))).toBe(true);
     const post = req('/api/events', { method: 'POST', cookie, headers: { 'sec-fetch-site': 'same-origin' } });
     expect(passedThrough(await middleware(post))).toBe(true);
   });
 
   it('refuses a cross-site POST even with a session cookie', async () => {
-    const cookie = await createSessionToken();
+    const cookie = await createSessionToken('u1');
     const res = await middleware(req('/api/events', { method: 'POST', cookie, headers: { 'sec-fetch-site': 'cross-site' } }));
     expect(res.status).toBe(403);
   });
@@ -97,12 +97,13 @@ describe('pages', () => {
 
 describe('session tokens', () => {
   it('rejects tampered, expired, and re-keyed tokens', async () => {
-    const token = await createSessionToken();
+    const token = await createSessionToken('u1');
     expect(await verifySessionToken(token)).toBe(true);
 
-    const [exp, sig] = token.split('.');
-    expect(await verifySessionToken(`${Number(exp) + 3600}.${sig}`)).toBe(false);
-    expect(await verifySessionToken(`${exp}.${'0'.repeat(64)}`)).toBe(false);
+    const [uid, exp, sig] = token.split('.');
+    expect(await verifySessionToken(`${uid}.${Number(exp) + 3600}.${sig}`)).toBe(false);
+    expect(await verifySessionToken(`u2.${exp}.${sig}`)).toBe(false);
+    expect(await verifySessionToken(`${uid}.${exp}.${'0'.repeat(64)}`)).toBe(false);
     expect(await verifySessionToken(token, (Number(exp) + 1) * 1000)).toBe(false);
 
     vi.stubEnv('SESSION_SECRET', 't'.repeat(40));
@@ -110,10 +111,10 @@ describe('session tokens', () => {
   });
 
   it('turns sign-in off when SESSION_SECRET is missing or short', async () => {
-    const token = await createSessionToken();
+    const token = await createSessionToken('u1');
     vi.stubEnv('SESSION_SECRET', 'short');
     expect(await verifySessionToken(token)).toBe(false);
-    await expect(createSessionToken()).rejects.toThrow();
+    await expect(createSessionToken('u1')).rejects.toThrow();
   });
 
   it('keeps the post-sign-in redirect on this site', () => {

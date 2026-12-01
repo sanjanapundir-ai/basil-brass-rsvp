@@ -4,7 +4,7 @@ import * as XLSX from 'xlsx';
  * Parses and validates the Basil & Brass roster workbook.
  *
  * Expected sheets (names matched case-insensitively):
- *   Guests: guest_id, name, email, vip
+ *   Guests: guest_id, name, email, vip, and optionally phone (for WhatsApp reminders)
  *   Event:  event_id, event_name, venue_capacity, host_email,
  *           reminder_gap_minutes, rsvp_window_minutes   (exactly one row)
  *
@@ -17,6 +17,8 @@ export interface GuestInput {
   name: string;
   email: string;
   vip: boolean;
+  /** E.164 phone number, for WhatsApp. Optional. */
+  phone?: string;
 }
 
 export interface EventInput {
@@ -89,6 +91,20 @@ function parseYesNo(value: string): boolean | null {
   const v = value.trim().toLowerCase();
   if (v === '' || ['no', 'n', 'false', '0'].includes(v)) return false;
   if (['yes', 'y', 'true', '1', 'vip'].includes(v)) return true;
+  return null;
+}
+
+/**
+ * Normalises a phone number to E.164. Ten-digit numbers are taken as Indian (+91).
+ * Returns undefined for an empty cell and null for a number that can't be read.
+ */
+export function normalisePhone(value: string): string | null | undefined {
+  const raw = value.trim();
+  if (!raw) return undefined;
+  const digits = raw.replace(/[\s().-]/g, '');
+  if (/^\+\d{8,15}$/.test(digits)) return digits;
+  if (/^0?\d{10}$/.test(digits)) return `+91${digits.slice(-10)}`;
+  if (/^91\d{10}$/.test(digits)) return `+${digits}`;
   return null;
 }
 
@@ -186,7 +202,9 @@ export function validateRoster(buffer: ArrayBuffer | Buffer | Uint8Array): Roste
       }
       const vip = parseYesNo(v.vip ?? '');
       if (vip === null) errors.push(`${where} (${v.guest_id}): vip "${v.vip}" must be Yes or No.`);
-      guests.push({ id: v.guest_id, name: v.name, email: v.email, vip: vip === true });
+      const phone = normalisePhone(v.phone ?? '');
+      if (phone === null) errors.push(`${where} (${v.guest_id}): phone "${v.phone}" is not a valid number.`);
+      guests.push({ id: v.guest_id, name: v.name, email: v.email, vip: vip === true, ...(phone ? { phone } : {}) });
     }
   }
 

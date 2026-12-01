@@ -1,9 +1,10 @@
 import { readReplyWithAI } from './ai';
 import { classifyReply, type Intent } from './classify';
 import { config, type TimeMode } from './config';
-import { sendMail } from './email';
-import { events } from './store';
-import type { Roster } from './roster';
+import { flushQueue, queueMail } from './messaging';
+import type { GuestInput, Roster } from './roster';
+import { rsvpUrl } from './rsvp-link';
+import { eventExists, listEventIds, putEvent, withEvent } from './store';
 
 /**
  * The RSVP engine. It holds the workflow rules from the brief:
@@ -17,11 +18,16 @@ import type { Roster } from './roster';
  *    reply order; anyone who doesn't fit is waitlisted and told
  *  - at window close: a VIP with no reply is escalated to the host, and the
  *    host gets the final headcount
+ *  - after close, a confirmed guest who cancels frees their seats, and waitlisted
+ *    parties are promoted in the same priority order; the host gets the updated headcount
  *  - nothing reaches guests until the roster is valid (validation lives in roster.ts)
  *
- * Time is either the wall clock ("real") or a clock the host advances
- * ("manual"). Scheduled work is processed lazily by `advance`, which runs
- * before every read or write, so real timers need no background process.
+ * Time is either the wall clock ("real") or a clock the host advances ("manual").
+ * Scheduled work is processed lazily by `advance`, which runs inside every read or
+ * write, so real timers need no background process.
+ *
+ * Every public function loads the event with a lock, changes it, saves it, and only then
+ * delivers the messages it queued (see store.withEvent and messaging.flushQueue).
  */
 
 export type Status = 'NO_REPLY' | 'ATTENDING' | 'DECLINED' | 'WAITLISTED';
@@ -30,6 +36,7 @@ export interface GuestState {
   id: string;
   name: string;
   email: string;
+  phone?: string;
   vip: boolean;
   status: Status;
   plusOnes: number;
@@ -48,6 +55,10 @@ export interface GuestState {
   lastReplyText?: string;
   /** True when Claude, not the rules, decided what the latest reply meant. */
   readByAi?: boolean;
+  /** How the latest answer arrived. */
+  replyVia?: 'email' | 'link' | 'host' | 'whatsapp';
+  /** Free-text dietary note from the RSVP form. */
+  dietNote?: string;
 }
 
 export interface HeadcountLine {
@@ -61,6 +72,15 @@ export interface Headcount {
   total: number;
   diet: Record<string, number>;
   escalations: string[];
+}
+
+/** One point on the replies-over-time chart. */
+export interface TimelinePoint {
+  at: number;
+  attending: number;
+  declined: number;
+  waiting: number;
+  seats: number;
 }
 
 export interface EventRecord {
@@ -83,15 +103,25 @@ export interface EventRecord {
   activity: string[];
   /** When the host last received the daily digest for this event. */
   lastDigestAt?: number;
+  /** Optional details shown on the guest RSVP page and calendar invite. */
+  venue?: string;
+  /** ISO date-time of the event itself (not the RSVP close). */
+  eventDate?: string;
+  timeline?: TimelinePoint[];
+  createdBy?: string;
 }
 
 export class RsvpError extends Error {
-  constructor(message: string, public readonly code: 'NOT_FOUND' | 'CLOSED' | 'MODE' | 'BAD_INPUT') {
+  constructor(
+    message: string,
+    public readonly code: 'NOT_FOUND' | 'CLOSED' | 'MODE' | 'BAD_INPUT' | 'EXISTS',
+  ) {
     super(message);
   }
 }
 
 const MIN = 60_000;
+const MAX_PLUS_ONES = 10;
 
 export function nowFor(ev: EventRecord): number {
   return ev.timeMode === 'real' ? Date.now() : ev.logicalNow;
@@ -103,10 +133,93 @@ function fmt(ms: number): string {
 
 function log(ev: EventRecord, at: number, text: string) {
   ev.activity.push(`${fmt(at)}  ${text}`);
+  if (ev.activity.length > 2000) ev.activity.splice(0, ev.activity.length - 2000);
 }
 
 function firstName(name: string): string {
   return name.trim().split(/\s+/)[0] || name;
+}
+
+function partySeats(g: GuestState): number {
+  return 1 + g.plusOnes;
+}
+
+function snapshot(ev: EventRecord, at: number) {
+  const tl = (ev.timeline ??= []);
+  const attending = ev.guests.filter((g) => g.status === 'ATTENDING');
+  const point: TimelinePoint = {
+    at,
+    attending: attending.length,
+    declined: ev.guests.filter((g) => g.status === 'DECLINED').length,
+    waiting: ev.guests.filter((g) => g.status === 'NO_REPLY').length,
+    seats: attending.reduce((n, g) => n + partySeats(g), 0),
+  };
+  const last = tl[tl.length - 1];
+  if (last && last.at === at) tl[tl.length - 1] = point;
+  else tl.push(point);
+  if (tl.length > 400) tl.splice(1, tl.length - 400);
+}
+
+// ---------------------------------------------------------------------------
+// Message text
+// ---------------------------------------------------------------------------
+
+function linkLine(ev: EventRecord, g: GuestState): string {
+  return `Answer in one click: ${rsvpUrl(ev.id, g.id)}\n`;
+}
+
+function inviteMail(ev: EventRecord, g: GuestState, at: number) {
+  const when = ev.eventDate ? ` on ${new Date(ev.eventDate).toLocaleString('en-IN', { dateStyle: 'full', timeStyle: 'short', timeZone: 'Asia/Kolkata' })}` : '';
+  const where = ev.venue ? ` at ${ev.venue}` : '';
+  queueMail(ev, {
+    eventId: ev.id,
+    guestId: g.id,
+    to: g.email,
+    subject: `[${ev.id}] ${ev.name}: will you join us?`,
+    body:
+      `Hi ${firstName(g.name)},\n\n` +
+      `You're invited to ${ev.name}${when}${where}.\n\n` +
+      linkLine(ev, g) +
+      `\nOr reply to this email and let us know:\n` +
+      `1. Are you coming? (yes or no)\n` +
+      `2. Are you bringing anyone? If so, how many?\n` +
+      `3. Do you have any dietary requirements?\n\n` +
+      `Please reply by ${fmt(ev.closeAt)}. Keep [${ev.id}] in the subject so we can match your reply.\n\n` +
+      `Thank you,\nBasil & Brass`,
+    at,
+  });
+  if (g.phone) {
+    queueMail(ev, {
+      eventId: ev.id,
+      guestId: g.id,
+      channel: 'whatsapp',
+      to: g.phone,
+      subject: `[${ev.id}] WhatsApp invitation`,
+      body: `Hi ${firstName(g.name)}, you're invited to ${ev.name}${where}. Tap to RSVP: ${rsvpUrl(ev.id, g.id)}`,
+      at,
+    });
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Running an operation: lock, catch up with the clock, change, save, deliver.
+// ---------------------------------------------------------------------------
+
+/** Runs fn on the event with a lock, after processing anything due. Messages go out after it is saved. */
+export async function mutate<T>(
+  evOrId: EventRecord | string,
+  fn: (ev: EventRecord) => Promise<T> | T,
+): Promise<{ ev: EventRecord; result: T }> {
+  const id = typeof evOrId === 'string' ? evOrId : evOrId.id;
+  const out = await withEvent(id, async (ev) => {
+    await advance(ev);
+    return fn(ev);
+  });
+  if (!out) throw new RsvpError(`No event ${id}.`, 'NOT_FOUND');
+  await flushQueue(out.ev);
+  // Keep a caller's in-memory copy current (tests and server components hold references).
+  if (typeof evOrId !== 'string' && evOrId !== out.ev) Object.assign(evOrId, out.ev);
+  return out;
 }
 
 // ---------------------------------------------------------------------------
@@ -117,11 +230,11 @@ export async function createEvent(
   roster: Roster,
   timeMode: TimeMode,
   warnings: string[] = [],
+  details: { venue?: string; eventDate?: string; createdBy?: string } = {},
 ): Promise<EventRecord> {
   const { event, guests } = roster;
   // Re-uploading an event_id replaces the earlier run, so a test sheet can be run again.
-  if (events.has(event.id)) {
-    events.delete(event.id);
+  if (await eventExists(event.id)) {
     warnings = [...warnings, `Replaced the earlier ${event.id} run.`];
   }
   const now = timeMode === 'real' ? Date.now() : 0;
@@ -138,53 +251,49 @@ export async function createEvent(
     closeAt: now + event.rsvpWindowMinutes * MIN,
     logicalNow: now,
     closed: false,
-    guests: guests.map((g) => ({
-      id: g.id,
-      name: g.name,
-      email: g.email,
-      vip: g.vip,
-      status: 'NO_REPLY',
-      plusOnes: 0,
-      diet: [],
-      lastReply: null,
-      repliedAt: null,
-      replySeq: null,
-      clarifications: 0,
-      reminders: 0,
-      nextReminderAt: now + event.reminderGapMinutes * MIN,
-      optedOut: false,
-      finalNotAttending: false,
-    })),
+    guests: guests.map((g) => newGuest(g, now + event.reminderGapMinutes * MIN)),
     replySeq: 0,
     headcount: null,
     warnings,
     activity: [],
+    timeline: [],
+    ...(details.venue ? { venue: details.venue } : {}),
+    ...(details.eventDate ? { eventDate: details.eventDate } : {}),
+    ...(details.createdBy ? { createdBy: details.createdBy } : {}),
   };
-  events.set(ev.id, ev);
   log(ev, now, `Event created with ${guests.length} guests (${timeMode} time)`);
-
-  for (const g of ev.guests) {
-    await sendMail({
-      eventId: ev.id,
-      to: g.email,
-      subject: `[${ev.id}] ${ev.name}: will you join us?`,
-      body:
-        `Hi ${firstName(g.name)},\n\n` +
-        `You're invited to ${ev.name}. Please reply to this email and let us know:\n\n` +
-        `1. Are you coming? (yes or no)\n` +
-        `2. Are you bringing anyone? If so, how many?\n` +
-        `3. Do you have any dietary requirements?\n\n` +
-        `Please reply by ${fmt(ev.closeAt)}. Keep [${ev.id}] in the subject so we can match your reply.\n\n` +
-        `Thank you,\nBasil & Brass`,
-      at: now,
-    });
-  }
+  for (const g of ev.guests) inviteMail(ev, g, now);
   log(ev, now, `Invitations sent to ${ev.guests.length} guests`);
+  snapshot(ev, now);
+
+  await putEvent(ev);
+  await flushQueue(ev);
   return ev;
 }
 
+function newGuest(g: GuestInput, nextReminderAt: number): GuestState {
+  return {
+    id: g.id,
+    name: g.name,
+    email: g.email,
+    ...(g.phone ? { phone: g.phone } : {}),
+    vip: g.vip,
+    status: 'NO_REPLY',
+    plusOnes: 0,
+    diet: [],
+    lastReply: null,
+    repliedAt: null,
+    replySeq: null,
+    clarifications: 0,
+    reminders: 0,
+    nextReminderAt,
+    optedOut: false,
+    finalNotAttending: false,
+  };
+}
+
 // ---------------------------------------------------------------------------
-// Scheduled work: reminders and window close, processed in time order.
+// The clock: reminders and the window close.
 // ---------------------------------------------------------------------------
 
 export async function advance(ev: EventRecord): Promise<void> {
@@ -194,7 +303,7 @@ export async function advance(ev: EventRecord): Promise<void> {
   for (;;) {
     const due = ev.guests
       .filter((g) => g.nextReminderAt !== null && g.nextReminderAt <= now && g.nextReminderAt < ev.closeAt)
-      .sort((a, b) => (a.nextReminderAt! - b.nextReminderAt!));
+      .sort((a, b) => a.nextReminderAt! - b.nextReminderAt!);
 
     if (due.length === 0) break;
 
@@ -208,17 +317,30 @@ export async function advance(ev: EventRecord): Promise<void> {
     }
 
     g.reminders += 1;
-    await sendMail({
+    queueMail(ev, {
       eventId: ev.id,
+      guestId: g.id,
       to: g.email,
       subject: `[${ev.id}] Reminder: ${ev.name}, have you let us know?`,
       body:
         `Hi ${firstName(g.name)},\n\n` +
-        `We haven't heard back about ${ev.name} yet. Please reply with:\n` +
-        `- yes or no\n- how many people you're bringing\n- any dietary requirements\n\n` +
+        `We haven't heard back about ${ev.name} yet.\n\n` +
+        linkLine(ev, g) +
+        `\nOr reply with:\n- yes or no\n- how many people you're bringing\n- any dietary requirements\n\n` +
         `Replies close at ${fmt(ev.closeAt)}.\n\nThank you,\nBasil & Brass`,
       at,
     });
+    if (g.phone) {
+      queueMail(ev, {
+        eventId: ev.id,
+        guestId: g.id,
+        channel: 'whatsapp',
+        to: g.phone,
+        subject: `[${ev.id}] WhatsApp reminder`,
+        body: `Hi ${firstName(g.name)}, a gentle reminder about ${ev.name}. One tap to RSVP: ${rsvpUrl(ev.id, g.id)}`,
+        at,
+      });
+    }
     log(ev, at, `Reminder ${g.reminders} sent to ${g.id}`);
 
     const next = at + ev.reminderGapMinutes * MIN;
@@ -234,29 +356,75 @@ export async function advance(ev: EventRecord): Promise<void> {
 // Replies.
 // ---------------------------------------------------------------------------
 
-export async function applyReply(ev: EventRecord, guestId: string, text: string): Promise<void> {
-  await advance(ev);
-  if (ev.closed) {
-    throw new RsvpError(`The RSVP window for ${ev.id} has closed.`, 'CLOSED');
-  }
+/** A reply in the guest's own words, by email, WhatsApp, or typed in by the host. */
+export async function applyReply(
+  evOrId: EventRecord | string,
+  guestId: string,
+  text: string,
+  via: GuestState['replyVia'] = 'email',
+): Promise<void> {
+  await mutate(evOrId, async (ev) => {
+    const g = findGuest(ev, guestId);
+    const at = nowFor(ev);
+
+    let intent: Intent = classifyReply(text);
+    let aiNote = '';
+    g.readByAi = false;
+    // The rules are conservative. When they can't decide, ask Claude (if configured) before
+    // sending a clarifying email. Claude's answer is used only when it is confident.
+    if (intent.kind === 'UNCLEAR' && !g.optedOut && !g.finalNotAttending && !ev.closed) {
+      const ai = await readReplyWithAI(text, ev.name);
+      if (ai) {
+        intent = ai.intent;
+        g.readByAi = true;
+        aiNote = ` (read by AI, ${Math.round(ai.confidence * 100)}% sure: ${ai.reason})`;
+      }
+    }
+    g.lastReplyText = text.slice(0, 2000);
+    g.replyVia = via;
+    await applyIntent(ev, g, intent, at, aiNote);
+  });
+}
+
+/** A structured answer from the one-click RSVP form or the host's guest editor. No reading needed. */
+export async function applyStructuredReply(
+  evOrId: EventRecord | string,
+  guestId: string,
+  answer: { attending: boolean; plusOnes?: number; diet?: string[]; dietNote?: string },
+  via: GuestState['replyVia'] = 'link',
+): Promise<EventRecord> {
+  const { ev } = await mutate(evOrId, async (ev) => {
+    const g = findGuest(ev, guestId);
+    const at = nowFor(ev);
+    const plusOnes = Math.max(0, Math.min(MAX_PLUS_ONES, Math.floor(answer.plusOnes ?? 0)));
+    const diet = [...new Set((answer.diet ?? []).map((d) => d.trim().toLowerCase()).filter(Boolean))].sort();
+    g.readByAi = false;
+    g.replyVia = via;
+    g.dietNote = answer.dietNote?.trim().slice(0, 300) || undefined;
+    g.lastReplyText = answer.attending
+      ? `Attending${plusOnes ? ` with ${plusOnes} guest${plusOnes > 1 ? 's' : ''}` : ''}${diet.length ? `; ${diet.join(', ')}` : ''}${g.dietNote ? `; note: ${g.dietNote}` : ''}`
+      : 'Not attending';
+    const intent: Intent = answer.attending ? { kind: 'ATTEND', plusOnes, diet } : { kind: 'DECLINE' };
+    await applyIntent(ev, g, intent, at, via === 'link' ? ' (via RSVP link)' : via === 'host' ? ' (entered by host)' : '');
+  });
+  return ev;
+}
+
+function findGuest(ev: EventRecord, guestId: string): GuestState {
   const g = ev.guests.find((x) => x.id === guestId);
   if (!g) throw new RsvpError(`No guest ${guestId} in ${ev.id}.`, 'NOT_FOUND');
+  return g;
+}
 
-  const at = nowFor(ev);
-  let intent: Intent = classifyReply(text);
-  let aiNote = '';
-  g.readByAi = false;
-  // The rules are conservative. When they can't decide, ask Claude (if configured) before
-  // sending a clarifying email. Claude's answer is used only when it is confident.
-  if (intent.kind === 'UNCLEAR' && !g.optedOut && !g.finalNotAttending) {
-    const ai = await readReplyWithAI(text, ev.name);
-    if (ai) {
-      intent = ai.intent;
-      g.readByAi = true;
-      aiNote = ` (read by AI, ${Math.round(ai.confidence * 100)}% sure: ${ai.reason})`;
-    }
+async function applyIntent(ev: EventRecord, g: GuestState, intent: Intent, at: number, note: string): Promise<void> {
+  if (ev.closed) {
+    // After close, the only change accepted is a confirmed guest cancelling.
+    const cancelling = (intent.kind === 'DECLINE' || intent.kind === 'OPT_OUT') && g.status === 'ATTENDING';
+    if (!cancelling) throw new RsvpError(`The RSVP window for ${ev.id} has closed.`, 'CLOSED');
+    cancelAfterClose(ev, g, at, intent.kind === 'OPT_OUT', note);
+    return;
   }
-  g.lastReplyText = text.slice(0, 2000);
+
   const record = (lastReply: GuestState['lastReply']) => {
     g.lastReply = lastReply;
     g.repliedAt = at;
@@ -272,8 +440,8 @@ export async function applyReply(ev: EventRecord, guestId: string, text: string)
       g.diet = intent.diet;
       g.clarifications = 0;
       g.finalNotAttending = false;
-      log(ev, at, `${g.id} is attending (+${intent.plusOnes})${aiNote}`);
-      return;
+      log(ev, at, `${g.id} is attending (+${intent.plusOnes})${note}`);
+      break;
 
     case 'DECLINE':
       record('DECLINE');
@@ -282,8 +450,8 @@ export async function applyReply(ev: EventRecord, guestId: string, text: string)
       g.diet = [];
       g.clarifications = 0;
       g.finalNotAttending = false;
-      log(ev, at, `${g.id} declined${aiNote}`);
-      return;
+      log(ev, at, `${g.id} declined${note}`);
+      break;
 
     case 'OPT_OUT':
       record('OPT_OUT');
@@ -291,22 +459,24 @@ export async function applyReply(ev: EventRecord, guestId: string, text: string)
       g.optedOut = true;
       g.plusOnes = 0;
       g.diet = [];
-      log(ev, at, `${g.id} asked not to be contacted; counted as declined${aiNote}`);
-      return;
+      log(ev, at, `${g.id} asked not to be contacted; counted as declined${note}`);
+      break;
 
     case 'UNCLEAR':
       if (g.optedOut || g.finalNotAttending) return;
       if (g.clarifications === 0) {
         g.clarifications = 1;
         record('UNCLEAR');
-        await sendMail({
+        queueMail(ev, {
           eventId: ev.id,
+          guestId: g.id,
           to: g.email,
           subject: `[${ev.id}] Quick question about ${ev.name}`,
           body:
             `Hi ${firstName(g.name)},\n\n` +
-            `Thanks for your reply. We couldn't tell whether you're coming.\n` +
-            `Please answer with a plain "yes" or "no", and tell us how many people you're bringing.\n\n` +
+            `Thanks for your reply. We couldn't tell whether you're coming.\n\n` +
+            linkLine(ev, g) +
+            `\nOr answer with a plain "yes" or "no", and tell us how many people you're bringing.\n\n` +
             `Thank you,\nBasil & Brass`,
           at,
         });
@@ -319,8 +489,9 @@ export async function applyReply(ev: EventRecord, guestId: string, text: string)
         g.diet = [];
         log(ev, at, `${g.id} still unclear; counted as not attending`);
       }
-      return;
+      break;
   }
+  snapshot(ev, at);
 }
 
 // ---------------------------------------------------------------------------
@@ -337,37 +508,30 @@ async function closeEvent(ev: EventRecord): Promise<void> {
   }
 
   // Seat allocation: VIPs first, then reply order. Parties that don't fit are waitlisted.
-  const candidates = ev.guests
-    .filter((g) => g.status === 'ATTENDING' && !g.optedOut)
-    .sort((a, b) => {
-      if (a.vip !== b.vip) return a.vip ? -1 : 1;
-      return (a.replySeq ?? Infinity) - (b.replySeq ?? Infinity);
-    });
   let seatsUsed = 0;
-  for (const g of candidates) {
-    const party = 1 + g.plusOnes;
-    if (seatsUsed + party <= ev.capacity) {
-      seatsUsed += party;
-    } else {
-      g.status = 'WAITLISTED';
-    }
+  for (const g of byPriority(ev.guests.filter((g) => g.status === 'ATTENDING' && !g.optedOut))) {
+    if (seatsUsed + partySeats(g) <= ev.capacity) seatsUsed += partySeats(g);
+    else g.status = 'WAITLISTED';
   }
 
   // Confirmation and waitlist emails.
   for (const g of ev.guests) {
     if (g.status === 'ATTENDING') {
-      const party = 1 + g.plusOnes;
-      await sendMail({
+      const party = partySeats(g);
+      queueMail(ev, {
         eventId: ev.id,
+        guestId: g.id,
         to: g.email,
         subject: `[${ev.id}] You're confirmed for ${ev.name}`,
         body:
-          `Hi ${firstName(g.name)},\n\nYou're confirmed for ${ev.name}, for ${party} ${party === 1 ? 'person' : 'people'} including you.\n\nThank you,\nBasil & Brass`,
+          `Hi ${firstName(g.name)},\n\nYou're confirmed for ${ev.name}, for ${party} ${party === 1 ? 'person' : 'people'} including you.\n\n` +
+          `If your plans change, let us know here: ${rsvpUrl(ev.id, g.id)}\n\nThank you,\nBasil & Brass`,
         at,
       });
     } else if (g.status === 'WAITLISTED') {
-      await sendMail({
+      queueMail(ev, {
         eventId: ev.id,
+        guestId: g.id,
         to: g.email,
         subject: `[${ev.id}] You're on the waitlist for ${ev.name}`,
         body:
@@ -383,7 +547,7 @@ async function closeEvent(ev: EventRecord): Promise<void> {
   for (const g of ev.guests) {
     if (g.vip && g.status === 'NO_REPLY') {
       escalations.push(g.id);
-      await sendMail({
+      queueMail(ev, {
         eventId: ev.id,
         to: ev.hostEmail,
         subject: `[${ev.id}] ESCALATION [${g.id}]`,
@@ -396,11 +560,30 @@ async function closeEvent(ev: EventRecord): Promise<void> {
     }
   }
 
-  // Headcount.
+  ev.headcount = buildHeadcount(ev, escalations);
+  queueMail(ev, {
+    eventId: ev.id,
+    to: ev.hostEmail,
+    subject: `[${ev.id}] Final headcount`,
+    body: formatHeadcountBody(ev.headcount),
+    at,
+  });
+  log(ev, at, `Window closed. Headcount ${ev.headcount.total}, ${escalations.length} escalation(s)`);
+  snapshot(ev, at);
+}
+
+function byPriority(list: GuestState[]): GuestState[] {
+  return [...list].sort((a, b) => {
+    if (a.vip !== b.vip) return a.vip ? -1 : 1;
+    return (a.replySeq ?? Infinity) - (b.replySeq ?? Infinity);
+  });
+}
+
+function buildHeadcount(ev: EventRecord, escalations: string[]): Headcount {
   const lines: HeadcountLine[] = ev.guests.map((g) => ({
     guestId: g.id,
     status: g.status,
-    seats: g.status === 'ATTENDING' ? 1 + g.plusOnes : 0,
+    seats: g.status === 'ATTENDING' ? partySeats(g) : 0,
   }));
   const total = lines.reduce((sum, l) => sum + l.seats, 0);
   const diet: Record<string, number> = {};
@@ -408,33 +591,170 @@ async function closeEvent(ev: EventRecord): Promise<void> {
     if (g.status !== 'ATTENDING') continue;
     for (const d of g.diet) diet[d] = (diet[d] ?? 0) + 1;
   }
-  ev.headcount = { lines, total, diet, escalations };
+  return { lines, total, diet, escalations };
+}
 
-  await sendMail({
+/** A confirmed guest cancels after close: free their seats and promote from the waitlist. */
+function cancelAfterClose(ev: EventRecord, g: GuestState, at: number, optOut: boolean, note: string) {
+  g.status = 'DECLINED';
+  g.lastReply = optOut ? 'OPT_OUT' : 'DECLINE';
+  g.repliedAt = at;
+  g.plusOnes = 0;
+  g.diet = [];
+  if (optOut) g.optedOut = true;
+  log(ev, at, `${g.id} cancelled after close${note}; seats freed`);
+
+  const promoted = promoteFromWaitlist(ev, at);
+  ev.headcount = buildHeadcount(ev, ev.headcount?.escalations ?? []);
+  queueMail(ev, {
     eventId: ev.id,
     to: ev.hostEmail,
-    subject: `[${ev.id}] Final headcount`,
-    body: formatHeadcountBody(ev.headcount),
+    subject: `[${ev.id}] Headcount updated`,
+    body:
+      `${g.name} (${g.id}) cancelled.` +
+      (promoted.length ? ` Promoted from the waitlist: ${promoted.join(', ')}.` : ' Nobody on the waitlist fits the freed seats.') +
+      `\n\n${formatHeadcountBody(ev.headcount)}`,
     at,
   });
-  log(ev, at, `Window closed. Headcount ${total}, ${escalations.length} escalation(s)`);
+  snapshot(ev, at);
+}
+
+function promoteFromWaitlist(ev: EventRecord, at: number): string[] {
+  let used = ev.guests.filter((x) => x.status === 'ATTENDING').reduce((n, x) => n + partySeats(x), 0);
+  const promoted: string[] = [];
+  for (const w of byPriority(ev.guests.filter((x) => x.status === 'WAITLISTED'))) {
+    if (used + partySeats(w) > ev.capacity) continue;
+    used += partySeats(w);
+    w.status = 'ATTENDING';
+    promoted.push(w.id);
+    queueMail(ev, {
+      eventId: ev.id,
+      guestId: w.id,
+      to: w.email,
+      subject: `[${ev.id}] Good news: a place opened up at ${ev.name}`,
+      body:
+        `Hi ${firstName(w.name)},\n\nA place has opened up, so you're now confirmed for ${ev.name}, ` +
+        `for ${partySeats(w)} ${partySeats(w) === 1 ? 'person' : 'people'} including you.\n\n` +
+        `If you can no longer make it, let us know here: ${rsvpUrl(ev.id, w.id)}\n\nThank you,\nBasil & Brass`,
+      at,
+    });
+    log(ev, at, `${w.id} promoted from the waitlist`);
+  }
+  return promoted;
 }
 
 /** The plain-text body the host receives. The guest lines come first, in the agreed format. */
 export function formatHeadcountBody(h: Headcount): string {
   const guestLines = h.lines.map((l) => `${l.guestId} | ${l.status} | ${l.seats}`);
   const dietEntries = Object.entries(h.diet).sort(([a], [b]) => a.localeCompare(b));
-  const dietLines = dietEntries.length
-    ? dietEntries.map(([label, n]) => `${label}: ${n}`)
-    : ['none'];
-  return [
-    ...guestLines,
-    '',
-    `Total headcount: ${h.total}`,
-    'Dietary requirements:',
-    ...dietLines,
-    '',
-  ].join('\n');
+  const dietLines = dietEntries.length ? dietEntries.map(([label, n]) => `${label}: ${n}`) : ['none'];
+  return [...guestLines, '', `Total headcount: ${h.total}`, 'Dietary requirements:', ...dietLines, ''].join('\n');
+}
+
+// ---------------------------------------------------------------------------
+// Host edits.
+// ---------------------------------------------------------------------------
+
+/** Adds a guest to an open event and invites them straight away. */
+export async function addGuest(id: string, input: GuestInput): Promise<EventRecord> {
+  const { ev } = await mutate(id, (ev) => {
+    if (ev.closed) throw new RsvpError(`The RSVP window for ${ev.id} has closed.`, 'CLOSED');
+    if (ev.guests.some((g) => g.id === input.id)) throw new RsvpError(`Guest ID ${input.id} is already used.`, 'EXISTS');
+    if (ev.guests.some((g) => g.email.toLowerCase() === input.email.toLowerCase())) {
+      throw new RsvpError(`${input.email} is already on the guest list.`, 'EXISTS');
+    }
+    const at = nowFor(ev);
+    const next = at + ev.reminderGapMinutes * MIN;
+    const g = newGuest(input, next < ev.closeAt ? next : null!);
+    if (g.nextReminderAt === undefined) g.nextReminderAt = null;
+    ev.guests.push(g);
+    inviteMail(ev, g, at);
+    log(ev, at, `${g.id} added by host and invited`);
+    snapshot(ev, at);
+  });
+  return ev;
+}
+
+/** Corrects a guest's details. Status and replies are unchanged. */
+export async function updateGuest(
+  id: string,
+  guestId: string,
+  patch: Partial<Pick<GuestState, 'name' | 'email' | 'vip' | 'phone'>>,
+): Promise<EventRecord> {
+  const { ev } = await mutate(id, (ev) => {
+    const g = findGuest(ev, guestId);
+    const changes: string[] = [];
+    if (patch.name !== undefined && patch.name.trim() && patch.name !== g.name) { g.name = patch.name.trim(); changes.push('name'); }
+    if (patch.email !== undefined && patch.email !== g.email) {
+      if (ev.guests.some((x) => x !== g && x.email.toLowerCase() === patch.email!.toLowerCase())) {
+        throw new RsvpError(`${patch.email} is already on the guest list.`, 'EXISTS');
+      }
+      g.email = patch.email;
+      changes.push('email');
+    }
+    if (patch.vip !== undefined && patch.vip !== g.vip) { g.vip = patch.vip; changes.push(patch.vip ? 'now VIP' : 'no longer VIP'); }
+    if (patch.phone !== undefined && patch.phone !== g.phone) { g.phone = patch.phone || undefined; changes.push('phone'); }
+    if (changes.length) log(ev, nowFor(ev), `${g.id} updated by host: ${changes.join(', ')}`);
+  });
+  return ev;
+}
+
+/** Changes event settings. The window can only be extended while it is open. */
+export async function updateEvent(
+  id: string,
+  patch: { name?: string; capacity?: number; hostEmail?: string; venue?: string; eventDate?: string; extendMinutes?: number },
+): Promise<EventRecord> {
+  const { ev } = await mutate(id, (ev) => {
+    const at = nowFor(ev);
+    const changes: string[] = [];
+    if (patch.name?.trim() && patch.name !== ev.name) { ev.name = patch.name.trim(); changes.push('name'); }
+    if (patch.capacity !== undefined && patch.capacity !== ev.capacity) {
+      if (!Number.isInteger(patch.capacity) || patch.capacity < 1) throw new RsvpError('Capacity must be a whole number above 0.', 'BAD_INPUT');
+      ev.capacity = patch.capacity;
+      changes.push(`capacity ${patch.capacity}`);
+      if (ev.closed && ev.headcount) {
+        const promoted = promoteFromWaitlist(ev, at);
+        ev.headcount = buildHeadcount(ev, ev.headcount.escalations);
+        if (promoted.length) changes.push(`promoted ${promoted.join(', ')}`);
+      }
+    }
+    if (patch.hostEmail && patch.hostEmail !== ev.hostEmail) { ev.hostEmail = patch.hostEmail; changes.push('host email'); }
+    if (patch.venue !== undefined && patch.venue !== ev.venue) { ev.venue = patch.venue.trim() || undefined; changes.push('venue'); }
+    if (patch.eventDate !== undefined && patch.eventDate !== ev.eventDate) { ev.eventDate = patch.eventDate || undefined; changes.push('date'); }
+    if (patch.extendMinutes) {
+      if (ev.closed) throw new RsvpError('The window has closed and cannot be extended.', 'CLOSED');
+      if (!Number.isInteger(patch.extendMinutes) || patch.extendMinutes < 1) throw new RsvpError('Extend by a whole number of minutes.', 'BAD_INPUT');
+      ev.closeAt += patch.extendMinutes * MIN;
+      ev.rsvpWindowMinutes += patch.extendMinutes;
+      changes.push(`window extended ${patch.extendMinutes} min`);
+    }
+    if (changes.length) log(ev, at, `Event updated by host: ${changes.join(', ')}`);
+  });
+  return ev;
+}
+
+/** Sends host-approved messages to guests (from the assistant's proposals). */
+export async function sendGuestMessages(
+  id: string,
+  items: { guestId: string; subject: string; body: string }[],
+  approvedBy: string,
+): Promise<{ sent: string[]; skipped: string[] }> {
+  const { result } = await mutate(id, (ev) => {
+    const at = nowFor(ev);
+    const sent: string[] = [];
+    const skipped: string[] = [];
+    for (const item of items) {
+      const g = ev.guests.find((x) => x.id === item.guestId);
+      // Never message someone who opted out or already declined.
+      if (!g || g.optedOut || g.status === 'DECLINED') { skipped.push(item.guestId); continue; }
+      const subject = item.subject.startsWith(`[${ev.id}]`) ? item.subject : `[${ev.id}] ${item.subject}`;
+      queueMail(ev, { eventId: ev.id, guestId: g.id, to: g.email, subject, body: `${item.body.trim()}\n\n${linkLine(ev, g)}`, at });
+      sent.push(g.id);
+    }
+    if (sent.length) log(ev, at, `Personal messages sent to ${sent.join(', ')} (approved by ${approvedBy})`);
+    return { sent, skipped };
+  });
+  return result;
 }
 
 // ---------------------------------------------------------------------------
@@ -443,23 +763,36 @@ export function formatHeadcountBody(h: Headcount): string {
 
 /** Brings an event up to date with the current time. Call before reading it. */
 export async function getEvent(id: string): Promise<EventRecord | undefined> {
-  const ev = events.get(id);
-  if (ev) await advance(ev);
-  return ev;
+  try {
+    return (await mutate(id, () => undefined)).ev;
+  } catch (err) {
+    if (err instanceof RsvpError && err.code === 'NOT_FOUND') return undefined;
+    throw err;
+  }
+}
+
+/** Every event, each brought up to date. */
+export async function listEvents(): Promise<EventRecord[]> {
+  const list: EventRecord[] = [];
+  for (const id of await listEventIds()) {
+    const ev = await getEvent(id);
+    if (ev) list.push(ev);
+  }
+  return list;
 }
 
 /** Manual-time events only: moves the host's clock forward and processes what is due. */
 export async function advanceManual(id: string, minutes: number): Promise<EventRecord> {
-  const ev = events.get(id);
-  if (!ev) throw new RsvpError(`No event ${id}.`, 'NOT_FOUND');
-  if (ev.timeMode !== 'manual') {
-    throw new RsvpError(`${id} runs on real time; it cannot be advanced by hand.`, 'MODE');
-  }
   if (!Number.isFinite(minutes) || minutes <= 0) {
     throw new RsvpError('minutes must be a positive number.', 'BAD_INPUT');
   }
-  ev.logicalNow += minutes * MIN;
-  await advance(ev);
+  const { ev } = await mutate(id, async (ev) => {
+    if (ev.timeMode !== 'manual') {
+      throw new RsvpError(`${id} runs on real time; it cannot be advanced by hand.`, 'MODE');
+    }
+    ev.logicalNow += minutes * MIN;
+    await advance(ev);
+  });
   return ev;
 }
 
