@@ -6,7 +6,7 @@ Built with Next.js (App Router) and TypeScript, deployed on Vercel.
 
 **Live:** https://basil-brass-rsvp-one.vercel.app (operations dashboard at [`/ops`](https://basil-brass-rsvp-one.vercel.app/ops); host sign-in required)
 
-**Demo video:** [docs/demo.mp4](docs/demo.mp4) (50 s)
+**Demo video:** https://basil-brass-rsvp-one.vercel.app/demo (50 s; also in [docs/demo.mp4](docs/demo.mp4))
 
 ![Walkthrough: sign-in, operations dashboard, event detail, upload](docs/demo.gif)
 

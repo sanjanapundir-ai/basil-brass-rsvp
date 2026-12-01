@@ -79,8 +79,11 @@ describe('pages', () => {
     expect(res.status).toBe(307);
   });
 
-  it('leaves only the health check public', async () => {
+  it('leaves only the health check and demo public', async () => {
     expect(passedThrough(await middleware(req('/api/health')))).toBe(true);
+    expect(passedThrough(await middleware(req('/demo')))).toBe(true);
+    expect(passedThrough(await middleware(req('/demo.mp4')))).toBe(true);
+    expect((await middleware(req('/demo/../ops'))).status).toBe(307);
     expect((await middleware(req('/api/insights'))).status).toBe(401);
     expect((await middleware(req('/api/agent', { method: 'POST' }))).status).toBe(401);
     expect((await middleware(req('/ops'))).status).toBe(307);
