@@ -4,20 +4,33 @@
  * EMAIL_MODE:
  *   - "simulated" (default): emails are recorded in the app's outbox and
  *     shown in the UI. Nothing leaves the server.
- *   - "resend": emails are sent for real through the Resend API.
+ *   - "resend": emails are sent for real through the Resend API (needs a verified domain to reach
+ *     any address).
+ *   - "smtp": emails are sent for real through any SMTP server, for example a Gmail account with an
+ *     app password (SMTP_USER, SMTP_PASS; SMTP_HOST defaults to smtp.gmail.com). No domain needed,
+ *     reaches any address, about 500 recipients a day on a free Gmail account.
  *
  * TIME_MODE (default for new events; can be overridden per upload):
  *   - "real": reminders and the window close follow the wall clock. The
  *     schedule is checked on every request and by /api/cron/tick.
  *   - "manual": the event clock only moves when the host advances it.
  */
-export type EmailMode = 'simulated' | 'resend';
+export type EmailMode = 'simulated' | 'resend' | 'smtp';
 export type TimeMode = 'real' | 'manual';
 
 export const config = {
-  emailMode: (process.env.EMAIL_MODE === 'resend' ? 'resend' : 'simulated') as EmailMode,
+  emailMode: (['resend', 'smtp'].includes(process.env.EMAIL_MODE ?? '') ? process.env.EMAIL_MODE : 'simulated') as EmailMode,
   defaultTimeMode: (process.env.TIME_MODE === 'manual' ? 'manual' : 'real') as TimeMode,
   resendApiKey: process.env.RESEND_API_KEY ?? '',
-  emailFrom: process.env.EMAIL_FROM ?? 'Basil & Brass <events@example.com>',
+  smtp: {
+    host: process.env.SMTP_HOST || 'smtp.gmail.com',
+    port: Number(process.env.SMTP_PORT || 465),
+    user: process.env.SMTP_USER ?? '',
+    // Google shows app passwords in groups of four ("abcd efgh ijkl mnop"); the spaces are not part of it.
+    pass: (process.env.SMTP_PASS ?? '').replace(/\s+/g, ''),
+  },
+  emailFrom:
+    process.env.EMAIL_FROM ??
+    (process.env.EMAIL_MODE === 'smtp' && process.env.SMTP_USER ? `Basil & Brass <${process.env.SMTP_USER}>` : 'Basil & Brass <events@example.com>'),
   maxReminders: 2,
 };

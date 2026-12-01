@@ -1,3 +1,4 @@
+import nodemailer, { type Transporter } from 'nodemailer';
 import { config } from './config';
 import type { EventRecord } from './engine';
 import { addOutbox, setDelivery, setDeliveryMany, type Channel, type OutboxEntry } from './store';
@@ -10,7 +11,7 @@ import { recordError } from './telemetry';
  * after the change is saved, so a failed save never sends a stray email, and a message is never lost
  * from the outbox.
  *
- * Email goes through Resend when EMAIL_MODE=resend. WhatsApp goes through Twilio when TWILIO_ACCOUNT_SID,
+ * Email goes through Resend when EMAIL_MODE=resend, or any SMTP server (such as Gmail) when EMAIL_MODE=smtp. WhatsApp goes through Twilio when TWILIO_ACCOUNT_SID,
  * TWILIO_AUTH_TOKEN and TWILIO_WHATSAPP_FROM are set. Otherwise messages are simulated: kept in the
  * outbox and shown in the app.
  */
@@ -48,7 +49,7 @@ export async function flushQueue(ev: EventRecord): Promise<void> {
 
   const entries: OutboxEntry[] = mails.map((m) => {
     const channel = m.channel ?? 'email';
-    const live = channel === 'email' ? config.emailMode === 'resend' : whatsappEnabled();
+    const live = channel === 'email' ? config.emailMode !== 'simulated' : whatsappEnabled();
     return { ...m, channel, delivered: live ? 'pending' : 'simulated' };
   });
   await addOutbox(entries);
@@ -57,7 +58,21 @@ export async function flushQueue(ev: EventRecord): Promise<void> {
   const emails = pending.filter((e) => e.channel !== 'whatsapp');
   const whatsapps = pending.filter((e) => e.channel === 'whatsapp');
 
-  // Email: Resend's batch endpoint takes 100 messages a call, so 10,000 invitations are 100 requests.
+  // Email over SMTP (Gmail and others): one message each, over a small pool of connections.
+  if (config.emailMode === 'smtp') {
+    await inParallel(emails, 3, async (e) => {
+      try {
+        await sendSmtp(e);
+        await setDelivery(e, 'sent');
+      } catch (err) {
+        await setDelivery(e, 'failed', err instanceof Error ? err.message.slice(0, 200) : 'delivery failed');
+        recordError('deliver.email', err);
+      }
+    });
+    emails.length = 0;
+  }
+
+  // Email through Resend: the batch endpoint takes 100 messages a call, so 10,000 invitations are 100 requests.
   for (let i = 0; i < emails.length; i += 100) {
     const chunk = emails.slice(i, i + 100);
     try {
@@ -98,6 +113,30 @@ function emailPayload(e: OutboxEntry) {
     text: e.body,
     ...(process.env.EMAIL_REPLY_TO ? { reply_to: process.env.EMAIL_REPLY_TO } : {}),
   };
+}
+
+let smtpTransport: Transporter | null = null;
+function smtp(): Transporter {
+  smtpTransport ??= nodemailer.createTransport({
+    host: config.smtp.host,
+    port: config.smtp.port,
+    secure: config.smtp.port === 465,
+    pool: true,
+    maxConnections: 3,
+    auth: { user: config.smtp.user, pass: config.smtp.pass },
+  });
+  return smtpTransport;
+}
+
+async function sendSmtp(e: OutboxEntry): Promise<void> {
+  if (!config.smtp.user || !config.smtp.pass) throw new Error('SMTP_USER and SMTP_PASS are not set.');
+  await smtp().sendMail({
+    from: config.emailFrom,
+    to: e.to,
+    subject: e.subject,
+    text: e.body,
+    ...(process.env.EMAIL_REPLY_TO ? { replyTo: process.env.EMAIL_REPLY_TO } : {}),
+  });
 }
 
 async function sendEmailBatch(chunk: OutboxEntry[]): Promise<void> {

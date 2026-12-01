@@ -49,6 +49,8 @@ Without `DATABASE_URL`, data lives in memory, which is handy for trying it out.
 
 ## Configuration
 
+**Real email to any address, no domain needed:** use a Gmail account. Turn on 2-Step Verification, create an app password (Google Account → Security → App passwords), then set `EMAIL_MODE=smtp`, `SMTP_USER` (the Gmail address) and `SMTP_PASS` (the app password) and redeploy. About 500 recipients a day. With your own domain, `EMAIL_MODE=resend` with `RESEND_API_KEY` and `EMAIL_FROM` handles any volume.
+
 | Variable | Needed for |
 | --- | --- |
 | `DATABASE_URL` | Postgres (Neon). Tables are created on first use. |
