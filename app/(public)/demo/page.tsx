@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import PublicFrame from '@/components/PublicFrame';
 
-export const metadata: Metadata = { title: 'Basil & Brass: demo' };
+export const metadata: Metadata = { title: 'Demo' };
 
 /** Public walkthrough video. Shows only sample data (@example.com guests). */
 export default function DemoPage() {
