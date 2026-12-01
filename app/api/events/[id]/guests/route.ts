@@ -6,6 +6,7 @@ import { normalisePhone } from '@/lib/roster';
 import { actorFor } from '@/lib/session';
 
 export const dynamic = 'force-dynamic';
+export const maxDuration = 300;
 export const runtime = 'nodejs';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;

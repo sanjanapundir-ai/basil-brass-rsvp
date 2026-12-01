@@ -6,6 +6,7 @@ import { actorFor } from '@/lib/session';
 import { deleteEvent, listOutbox } from '@/lib/store';
 
 export const dynamic = 'force-dynamic';
+export const maxDuration = 300;
 export const runtime = 'nodejs';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -36,6 +37,7 @@ export async function PATCH(request: Request, { params }: { params: { id: string
       venue: b.venue === undefined ? undefined : String(b.venue),
       eventDate: b.eventDate === undefined ? undefined : String(b.eventDate),
       extendMinutes: b.extendMinutes === undefined || b.extendMinutes === '' ? undefined : Number(b.extendMinutes),
+      notifyGuests: b.notifyGuests !== false,
     });
     await audit(actor.label, 'event.updated', ev.id, JSON.stringify(b).slice(0, 300));
     return NextResponse.json({ ok: true, event: { id: ev.id, closeAt: ev.closeAt, capacity: ev.capacity } });

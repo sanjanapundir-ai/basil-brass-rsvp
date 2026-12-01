@@ -75,8 +75,9 @@ function buildTools(actor: string, proposals: Proposal[]) {
       status: z.enum(['ATTENDING', 'DECLINED', 'WAITLISTED', 'NO_REPLY']).optional(),
       vip_only: z.boolean().optional(),
       search: z.string().optional().describe('Case-insensitive match on guest ID, name, email or reply text'),
+      offset: z.number().int().min(0).optional().describe('Skip this many matches, to page through lists longer than 200'),
     }),
-    run: async ({ event_id, status, vip_only, search }) => {
+    run: async ({ event_id, status, vip_only, search, offset = 0 }) => {
       const ev = await mustGet(event_id);
       const q = search?.toLowerCase();
       const rows = ev.guests
@@ -88,7 +89,12 @@ function buildTools(actor: string, proposals: Proposal[]) {
           reminders: g.reminders, lastReply: g.lastReply, readByAi: g.readByAi ?? false,
           replyText: g.lastReplyText?.slice(0, 300) ?? null,
         }));
-      return JSON.stringify({ count: rows.length, guests: rows.slice(0, 200) });
+      const page = rows.slice(offset, offset + 200);
+      return JSON.stringify({
+        count: rows.length, offset, returned: page.length,
+        ...(offset + page.length < rows.length ? { next_offset: offset + page.length } : {}),
+        guests: page,
+      });
     },
   }),
   betaZodTool({

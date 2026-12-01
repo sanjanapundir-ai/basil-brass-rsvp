@@ -1,3 +1,4 @@
+import type React from 'react';
 import type { Metadata } from 'next';
 import { aiEnabled, AI_MODEL } from '@/lib/ai';
 import { config } from '@/lib/config';
@@ -9,15 +10,23 @@ import { recentOps, telemetry, type CronRun, type ErrorEntry } from '@/lib/telem
 export const dynamic = 'force-dynamic';
 export const metadata: Metadata = { title: 'Settings' };
 
-function Check({ ok, label, hint }: { ok: boolean; label: string; hint: string }) {
+function Check({ ok, label, hint, children }: { ok: boolean; label: string; hint: string; children?: React.ReactNode }) {
   return (
     <li className={ok ? 'ok' : 'missing'}>
-      <span className="dot" aria-hidden>{ok ? '✓' : '!'}</span>
-      <div><strong>{label}</strong><div className="subtle">{hint}</div></div>
-      <span className="sr-only">{ok ? 'configured' : 'not configured'}</span>
+      <details className="check-details">
+        <summary>
+          <span className="dot" aria-hidden>{ok ? '✓' : '!'}</span>
+          <div><strong>{label}</strong><div className="subtle">{hint}</div></div>
+          <span className="sr-only">{ok ? 'configured' : 'not configured'}. Show details.</span>
+          <span className="chev" aria-hidden>›</span>
+        </summary>
+        <div className="check-body">{children}</div>
+      </details>
     </li>
   );
 }
+
+const Env = ({ children }: { children: React.ReactNode }) => <code>{children}</code>;
 
 export default async function SettingsPage() {
   const [cron, errors] = await Promise.all([recentOps<CronRun>('cron', 6), recentOps<ErrorEntry>('error', 8)]);
@@ -40,14 +49,38 @@ export default async function SettingsPage() {
         <section className="card">
           <div className="card-head"><h3>Configuration</h3></div>
           <ul className="checks">
-            <Check ok={dbEnabled()} label="Database" hint={dbEnabled() ? 'Postgres (Neon): events survive restarts' : 'In memory: set DATABASE_URL to keep data'} />
-            <Check ok={Boolean(process.env.SESSION_SECRET || process.env.RSVP_SECRET)} label="Signed RSVP links" hint="SESSION_SECRET or RSVP_SECRET: guests can only answer for themselves" />
-            <Check ok={Boolean(process.env.CRON_SECRET)} label="Daily cron" hint="Reminders, closing and digests" />
-            <Check ok={config.emailMode === 'resend'} label="Real email delivery" hint={config.emailMode === 'resend' ? 'Resend' : 'Simulated: messages are kept in each event’s outbox'} />
-            <Check ok={Boolean(process.env.RESEND_WEBHOOK_SECRET || process.env.INBOUND_SECRET)} label="Inbound email replies" hint={process.env.RESEND_WEBHOOK_SECRET ? 'Resend webhook, signature checked' : 'INBOUND_SECRET relay, or RESEND_WEBHOOK_SECRET'} />
-            <Check ok={whatsappEnabled()} label="WhatsApp" hint={whatsappEnabled() ? 'Twilio' : 'Simulated: set TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_WHATSAPP_FROM'} />
-            <Check ok={aiEnabled()} label="Claude assistant and AI reply reading" hint={aiEnabled() ? AI_MODEL : 'Set ANTHROPIC_API_KEY'} />
-            <Check ok={Boolean(process.env.ALERT_WEBHOOK_URL)} label="Error alerts" hint={process.env.ALERT_WEBHOOK_URL ? 'Posted to your chat webhook' : 'Set ALERT_WEBHOOK_URL (Slack, Discord or Google Chat)'} />
+            <Check ok={dbEnabled()} label="Database" hint={dbEnabled() ? 'Postgres (Neon): events survive restarts' : 'In memory: set DATABASE_URL to keep data'}>
+              <p>Every event, guest, message and audit entry is stored in Postgres. Events of any size are kept as one record each and updated under a lock, so two replies arriving together never overwrite each other.</p>
+              <p>To change it, set <Env>DATABASE_URL</Env> in Vercel to a Postgres connection string. Without it the studio runs in memory and forgets everything on restart.</p>
+            </Check>
+            <Check ok={Boolean(process.env.SESSION_SECRET || process.env.RSVP_SECRET)} label="Signed RSVP links" hint="SESSION_SECRET or RSVP_SECRET: guests can only answer for themselves">
+              <p>Each guest’s one-click link carries a signature made with this secret. A guest cannot change the link to answer for someone else, and a forged link shows “This link isn’t working”.</p>
+              <p>Set <Env>RSVP_SECRET</Env> to a long random value (for example the output of <Env>openssl rand -hex 32</Env>). Changing it later invalidates every link already sent.</p>
+            </Check>
+            <Check ok={Boolean(process.env.CRON_SECRET)} label="Automatic reminders and updates" hint="CRON_SECRET: reminders, closing the window, confirmations and digests">
+              <p>On a schedule the studio sends reminders to guests who haven’t replied, closes the RSVP window, seats guests (VIPs first), emails confirmations and the waitlist, and sends the host the final headcount and daily digest.</p>
+              <p>Vercel’s free plan runs this once a day. For reminders every 30 minutes, activate the workflow in <Env>ci/workflows/uptime.yml</Env> and add the same <Env>CRON_SECRET</Env> as a GitHub repository secret. Opening any event page also brings it up to date.</p>
+            </Check>
+            <Check ok={config.emailMode === 'resend'} label="Real email delivery" hint={config.emailMode === 'resend' ? `Resend, from ${config.emailFrom}` : 'Simulated: messages are kept in each event’s outbox'}>
+              <p>Invitations, reminders, clarifying questions, update emails, confirmations and the host’s headcount all go through one outbox. Large sends go out 100 emails per request, so lists of any size are fine.</p>
+              <p>To send real email: create a Resend account, verify your sending domain, then set <Env>EMAIL_MODE=resend</Env>, <Env>RESEND_API_KEY</Env> and <Env>EMAIL_FROM</Env> (for example <Env>Basil &amp; Brass &lt;events@yourdomain.in&gt;</Env>) in Vercel and redeploy. Until then every message is still written, just not delivered, and you can read it in the event’s Messages tab.</p>
+            </Check>
+            <Check ok={Boolean(process.env.RESEND_WEBHOOK_SECRET || process.env.INBOUND_SECRET)} label="Inbound email replies" hint={process.env.RESEND_WEBHOOK_SECRET ? 'Resend webhook, signature checked' : 'INBOUND_SECRET relay, or RESEND_WEBHOOK_SECRET'}>
+              <p>When a guest simply replies to an email, in English, हिंदी, मराठी or any other language, the reply is read and their answer recorded. Unclear replies get one friendly question back.</p>
+              <p>Point Resend’s inbound webhook at <Env>/api/inbound</Env> and set <Env>RESEND_WEBHOOK_SECRET</Env>, or relay mail with the <Env>x-inbound-secret</Env> header and <Env>INBOUND_SECRET</Env>.</p>
+            </Check>
+            <Check ok={whatsappEnabled()} label="WhatsApp" hint={whatsappEnabled() ? 'Twilio' : 'Simulated: set TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_WHATSAPP_FROM'}>
+              <p>Guests with a phone number also get their invitation and reminders on WhatsApp, with the same one-click link.</p>
+              <p>Set <Env>TWILIO_ACCOUNT_SID</Env>, <Env>TWILIO_AUTH_TOKEN</Env> and <Env>TWILIO_WHATSAPP_FROM</Env> from a Twilio WhatsApp sender.</p>
+            </Check>
+            <Check ok={aiEnabled()} label="Claude assistant and AI reply reading" hint={aiEnabled() ? AI_MODEL : 'Set ANTHROPIC_API_KEY'}>
+              <p>The assistant answers questions about your events and drafts messages you approve before anything is sent. Replies the rules can’t decide are read by Claude in any language before a clarifying email goes out.</p>
+              <p>Set <Env>ANTHROPIC_API_KEY</Env> in Vercel and redeploy. Without it, replies are still read in 50+ languages by the built-in rules.</p>
+            </Check>
+            <Check ok={Boolean(process.env.ALERT_WEBHOOK_URL)} label="Error alerts" hint={process.env.ALERT_WEBHOOK_URL ? 'Posted to your chat webhook' : 'Set ALERT_WEBHOOK_URL (Slack, Discord or Google Chat)'}>
+              <p>If a delivery fails or a scheduled run errors, a short alert is posted to your team chat.</p>
+              <p>Set <Env>ALERT_WEBHOOK_URL</Env> to an incoming-webhook URL from Slack, Discord or Google Chat.</p>
+            </Check>
           </ul>
         </section>
       </div>

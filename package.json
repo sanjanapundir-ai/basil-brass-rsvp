@@ -8,7 +8,9 @@
     "start": "next start",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "eval": "vitest run tests/eval-replies.test.ts tests/eval-scenarios.test.ts",
+    "eval:assistant": "node scripts/eval-assistant.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.15.0",

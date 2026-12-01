@@ -118,13 +118,14 @@ export default function Shell({ user, events, attention, aiEnabled, children }: 
           {NAV_ADMIN.map(navLink)}
         </nav>
         <div className="sidebar-foot">
-          <div className="me">
+          <Link href="/about" className={`me me-link ${pathname === '/about' ? 'active' : ''}`} aria-label="About Basil & Brass" onClick={() => setNavOpen(false)}>
             <span className="avatar" aria-hidden>{initials || '?'}</span>
             <div style={{ minWidth: 0 }}>
               <div className="me-name">{user.name}</div>
-              <div className="me-role">Basil &amp; Brass</div>
+              <div className="me-role">Basil &amp; Brass · About</div>
             </div>
-          </div>
+            <span className="me-chev" aria-hidden>›</span>
+          </Link>
         </div>
       </aside>
 

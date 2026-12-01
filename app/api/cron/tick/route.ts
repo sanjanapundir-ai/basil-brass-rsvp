@@ -7,6 +7,7 @@ import { events } from '@/lib/store';
 import { recordCron } from '@/lib/telemetry';
 
 export const dynamic = 'force-dynamic';
+export const maxDuration = 300;
 export const runtime = 'nodejs';
 
 /**

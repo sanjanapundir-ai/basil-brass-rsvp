@@ -1,7 +1,7 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { IconEdit, IconLink, IconPlus, IconSearch, IconX } from './Icons';
 import { toast } from './Shell';
 
@@ -46,9 +46,9 @@ async function send(url: string, method: string, body: unknown) {
   return data;
 }
 
-export default function GuestBoard({ eventId, closed, guests, messages }: { eventId: string; closed: boolean; guests: BoardGuest[]; messages: BoardMessage[] }) {
-  const [query, setQuery] = useState('');
-  const [filter, setFilter] = useState<(typeof FILTERS)[number]['key']>('all');
+export default function GuestBoard({ eventId, closed, guests, messages, initialFilter, initialQuery }: { eventId: string; closed: boolean; guests: BoardGuest[]; messages: BoardMessage[]; initialFilter?: string; initialQuery?: string }) {
+  const [query, setQuery] = useState(initialQuery ?? '');
+  const [filter, setFilter] = useState<(typeof FILTERS)[number]['key']>(FILTERS.find((f) => f.key === initialFilter)?.key ?? 'all');
   const [sort, setSort] = useState<'id' | 'name' | 'status' | 'party'>('id');
   const [openId, setOpenId] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
@@ -71,6 +71,11 @@ export default function GuestBoard({ eventId, closed, guests, messages }: { even
         : sort === 'party' ? (b.status === 'ATTENDING' ? 1 + b.plusOnes : 0) - (a.status === 'ATTENDING' ? 1 + a.plusOnes : 0)
         : a.id.localeCompare(b.id, undefined, { numeric: true }));
   }, [guests, query, filter, sort]);
+
+  // Lists of any size: render 200 rows at a time, more on request. Search and filters cover every guest.
+  const [limit, setLimit] = useState(200);
+  useEffect(() => setLimit(200), [query, filter, sort]);
+  const shown = rows.length > limit ? rows.slice(0, limit) : rows;
 
   const open = guests.find((g) => g.id === openId);
 
@@ -105,7 +110,7 @@ export default function GuestBoard({ eventId, closed, guests, messages }: { even
             <tr><th>Guest</th><th>Status</th><th className="num">Seats</th><th>Diet</th><th>Latest reply</th></tr>
           </thead>
           <tbody>
-            {rows.map((g) => (
+            {shown.map((g) => (
               <tr key={g.id} className="clickable" onClick={() => setOpenId(g.id)}>
                 <td>
                   <button type="button" className="ghost" style={{ padding: 0, background: 'none', textAlign: 'left', display: 'block' }} onClick={(e) => { e.stopPropagation(); setOpenId(g.id); }}>
@@ -133,6 +138,13 @@ export default function GuestBoard({ eventId, closed, guests, messages }: { even
             )}
           </tbody>
         </table>
+        {rows.length > shown.length && (
+          <div style={{ display: 'flex', gap: 10, justifyContent: 'center', alignItems: 'center', padding: 14 }}>
+            <span className="muted">Showing {shown.length.toLocaleString('en-IN')} of {rows.length.toLocaleString('en-IN')}</span>
+            <button type="button" className="secondary small" onClick={() => setLimit((n) => n + 500)}>Show 500 more</button>
+            <button type="button" className="ghost small" onClick={() => setLimit(rows.length)}>Show all</button>
+          </div>
+        )}
       </div>
 
       {open && <GuestDrawer eventId={eventId} closed={closed} guest={open} messages={messages.filter((m) => m.guestId === open.id || m.to === open.email || m.to === open.phone)} onClose={() => setOpenId(null)} />}

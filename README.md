@@ -17,11 +17,16 @@ Built with Next.js 14 (App Router) and TypeScript, Postgres on Neon, deployed on
 - **Event page.** Forecast chart, countdown ring, capacity and reply meters, and diet totals. The guest list has search, filters and sorting. Each guest opens in a drawer showing their whole conversation, their personal RSVP link, and controls to record an answer or edit details. There are also tabs for messages, activity and settings.
 - **Caterer pack.** A print-ready A4 brief (or CSV) with seats and the diet split. The host forwards it; the app never contacts the caterer.
 - **Assistant (Claude).** Answers questions about any event and drafts personal messages that go out only when the host approves them.
+- **Updates by email.** Changing the date, venue, name or reply deadline emails every guest still invited (a checkbox turns it off). *Email guests an update* sends any message to any group: everyone invited, attending, not replied, waitlist.
+- **Any size.** No limit on guests or messages: indexed lookups, one save per bulk upload, multi-row inserts, 100 emails per Resend request, and a guest table that pages. Tested with 10,000 guests.
+- **Every number is clickable.** Overview tiles, reply counts and diet chips open the matching guests; each Settings row explains what it does and how to switch it on; the Studio host card opens *About Basil & Brass*.
 - **Audit log.** Every change is logged: host actions, guest answers and assistant approvals.
 
 **For guests**
 - **One-click RSVP.** Each email carries a personal, signed link to a mobile-first invitation card: accept or decline, a guest stepper, diet chips, a note for the chef, and "Add to calendar". No sign-in needed.
-- **Or just reply.** Email replies in English, Hinglish ("haan, main aur meri biwi aayenge, dono shakahari") or Hindi are read by rules. If the rules aren't sure, Claude reads the reply before a clarifying email goes out.
+- **In their language.** The guest page is in English, हिंदी and मराठी (and 27 more, under “+”), picked from the browser and switchable with one tap; Arabic, Urdu, Persian and Hebrew display right to left.
+- **Or just reply, in any language.** English, Hindi and Marathi get the deepest rules: Devanagari and Roman script, Hinglish (“haan, main aur meri biwi aayenge, dono shakahari”), Roman Marathi (“nakki yeto”), “आम्ही दोघे”, Devanagari digits. Replies in 50+ other languages, emoji and “1 / 2” are read from a lexicon. If the rules aren't sure, Claude reads the reply (any language) before one clarifying email goes out.
+- **Spreadsheets in any language.** Headers like `नाव`, `ईमेल`, `मोबाईल`, `व्हीआयपी` are understood, and a list without guest IDs is numbered automatically.
 - **WhatsApp.** Optional invitations and reminders for guests with a phone number.
 
 **Rules it enforces**
@@ -71,7 +76,7 @@ What stays protected:
 
 ## Quality
 
-- 177 unit tests (Vitest) and 3 browser tests (Playwright). The CI workflow runs both (it's stored in `ci/workflows/`; see `ci/README.md` to switch it on).
+- 643 automated checks: a 448-case multilingual reply evaluation, 17 scale and scenario evaluations, 177 unit tests (Vitest), plus 3 browser tests (Playwright) and a 14-case assistant evaluation. See [docs/evaluation.md](docs/evaluation.md); add a case to `evals/replies.json` and run `npm run eval`. The CI workflow runs both (it's stored in `ci/workflows/`; see `ci/README.md` to switch it on).
 - `uptime.yml` checks the live site every 30 minutes. `deploy.yml` deploys to Vercel after the tests pass, once `VERCEL_TOKEN`, `VERCEL_ORG_ID` and `VERCEL_PROJECT_ID` are set as repo secrets.
 - Accessibility: all text meets WCAG 2.2 AA contrast (measured). It also has keyboard navigation, a skip link, labelled controls, chart text alternatives and reduced motion.
 

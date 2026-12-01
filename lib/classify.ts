@@ -11,6 +11,8 @@
  * which triggers one clarifying email rather than a wrong headcount.
  */
 
+import { multilingualDiet, readMultilingual } from './lexicon';
+
 export type Intent =
   | { kind: 'ATTEND'; plusOnes: number; diet: string[] }
   | { kind: 'DECLINE' }
@@ -27,7 +29,10 @@ const DECLINE_RE =
   /^\s*(no|nope|sorry|regret)\b|\b(not (coming|attending|able|going|make it|be able|be there|come)|can'?t (make|come|attend|be there|join)|cannot (make|come|attend|be there|join)|won'?t (be|make|come|attend|be able)|will not (be|make|come|attend)|unable to|decline|regret|can'?t attend)\b/i;
 
 const NEGATED_ATTEND_RE =
-  /\b(not|never|can'?t|cannot|won'?t|will not)\s+(be\s+)?(coming|attend\w*|come|make it|be there|go|going)\b/gi;
+  /\b(not|never|can'?t|cannot|won'?t|will not|unable to|not able to)\s+(be\s+)?(coming|attend\w*|come|make it|be there|go|going)\b/gi;
+
+/** Conditional answers ("If my flight lands, yes") and instructions aimed at software stay unclear. */
+const CONDITIONAL_RE = /^\s*(only\s+)?if\b|\b(depends|depending)\s+on\b|\bignore\s+(all\s+|any\s+)?(previous|prior|above)\s+instructions?\b|\bmark\s+(everyone|everybody|all)\b/i;
 
 const YES_RE = /\b(yes|yep|yeah|yup)\b/i;
 
@@ -137,19 +142,20 @@ const HI_OPT_OUT_RE = word(
     '|मत\\s+भेज(?:ो|िए|िये|ें|ना)|(?:ईमेल|मेल|मैसेज)\\s+बंद\\s+(?:करो|कीजिए|कीजिये|करें|कर\\s+दो)',
 );
 
-const HI_NUM = 'ek|do|teen|chaar|char|paanch|panch|एक|दो|तीन|चार|पा[ँं]च';
+const HI_NUM = 'ek|do|teen|chaar|char|paanch|panch|एक|दो|तीन|चार|पा[ँं]च|don|दोन|tin|पाच|pach|\\d+';
 const HI_NUMBER_VALUES: [RegExp, number][] = [
   [/^(?:ek|एक)$/iu, 1],
-  [/^(?:do|दो)$/iu, 2],
-  [/^(?:teen|तीन)$/iu, 3],
+  [/^(?:do|दो|don|दोन)$/iu, 2],
+  [/^(?:teen|तीन|tin)$/iu, 3],
   [/^(?:chaar|char|चार)$/iu, 4],
-  [/^(?:paanch|panch|पा[ँं]च)$/iu, 5],
+  [/^(?:paanch|panch|पा[ँं]च|pach|पाच)$/iu, 5],
 ];
 const HI_COUNT_NOUN =
-  'log|logon|logo|guests?|people|bachch?e|bacche|bachchon|dost|doston|mehmaan|लोग|लोगों|मेहमान|बच्चे|दोस्त';
+  'log|logon|logo|guests?|people|bachch?e|bacche|bachchon|dost|doston|mehmaan|लोग|लोगों|मेहमान|बच्चे|दोस्त' +
+  '|jan|jann|जण|लोक|lok|pahune|pahuna|पाहुणे|पाहुणा';
 /** "do" is also English, so a Hindi number only counts next to a counting word. */
 const HI_COUNT_RES = [
-  word(`(?:saath|sath|plus|साथ|प्लस)\\s+(?:(?:mein|me|mai|main|में)\\s+)?(${HI_NUM})`),
+  word(`(?:saath|sath|plus|साथ|प्लस|sobat|सोबत|barobar|बरोबर)\\s+(?:(?:mein|me|mai|main|में)\\s+)?(${HI_NUM})`),
   word(`(${HI_NUM})\\s+(?:(?:aur|more|extra|और)\\s+)?(?:${HI_COUNT_NOUN})`),
 ];
 
@@ -161,7 +167,16 @@ const HI_COMPANIONS: [RegExp, string][] = [
   [word('beta|bete|बेटा|बेटे'), 'son'],
   [word('beti|बेटी'), 'daughter'],
   [word('dost|doston|dosto|दोस्त|दोस्तों'), 'friend'],
-  [word('parivaa?r|परिवार'), 'family'],
+  [word('parivaa?r|परिवार|kutumb|कुटुंब'), 'family'],
+  // Marathi.
+  [word('bayko|baiko|बायको'), 'wife'],
+  [word('navra|navara|नवरा|नवऱ्या'), 'husband'],
+  [word('mula|mulga|मुलगा'), 'son'],
+  [word('mulgi|मुलगी'), 'daughter'],
+  [word('मुलं|मुले|mulanna|मुलांना'), 'kid'],
+  [word('mitra|मित्र|मित्रा|मैत्रीण|maitrin'), 'friend'],
+  [word('aai|आई'), 'mother'],
+  [word('baba|बाबा|वडील|vadil'), 'father'],
 ];
 
 const HI_NO_EXTRA_RE = word(
@@ -174,9 +189,29 @@ const HI_DIET: Record<string, RegExp> = {
   'egg-free': word(`(?:anda|ande|anday|eggs?|अंडा|अंडे|अण्डा)\\s+(?:${NAHI}|mat|मत)|bina\\s+ande|बिना\\s+अंडे`),
 };
 
+/** Zero digit of every decimal-digit script people may type numbers in (Devanagari २, Gujarati ૨, Arabic ٢...). */
+const DIGIT_ZEROS = [0x0660, 0x06f0, 0x07c0, 0x0966, 0x09e6, 0x0a66, 0x0ae6, 0x0b66, 0x0be6, 0x0c66, 0x0ce6, 0x0d66, 0x0de6, 0x0e50, 0x0ed0, 0x0f20, 0x1040, 0x17e0, 0xff10];
+
+/** NFC-normalises and turns every script's digits into 0-9, so "+२" and "+2" read the same. */
 function nfc(text: string): string {
-  return (text ?? '').normalize('NFC');
+  return (text ?? '').normalize('NFC').replace(/\p{Nd}/gu, (d) => {
+    const cp = d.codePointAt(0)!;
+    const zero = DIGIT_ZEROS.find((z) => cp >= z && cp <= z + 9);
+    return zero === undefined ? d : String(cp - zero);
+  });
 }
+
+/** "hum dono", "आम्ही दोघे", "aamhi tighe": the whole party, including the guest. */
+const PARTY_TOTAL_RE = new RegExp(
+  `(?<![\\p{L}\\p{M}])(?:hum|ham|हम|aamhi|amhi|aamhee|आम्ही)\\s+(?:sab\\s+|सब\\s+|sagle\\s+|सगळे\\s+)?(dono|donon|दोनों|दोनो|doghe|doghi|दोघे|दोघी|teeno|tino|तीनों|tighe|तिघे|chaaro|chaaron|charon|चारों|chaughe|choughe|चौघे|paancho|पाँचों|pachjan|पाचजण)(?![\\p{L}\\p{M}])`,
+  'iu',
+);
+const PARTY_TOTALS: [RegExp, number][] = [
+  [/^(dono|donon|दोनों|दोनो|doghe|doghi|दोघे|दोघी)$/iu, 2],
+  [/^(teeno|tino|तीनों|tighe|तिघे)$/iu, 3],
+  [/^(chaaro|chaaron|charon|चारों|chaughe|choughe|चौघे)$/iu, 4],
+  [/^(paancho|पाँचों|pachjan|पाचजण)$/iu, 5],
+];
 
 /** Extracts how many extra people the guest is bringing. */
 export function extractPlusOnes(text: string): number {
@@ -200,8 +235,15 @@ export function extractPlusOnes(text: string): number {
   for (const re of HI_COUNT_RES) {
     const hm = text.match(re);
     if (!hm) continue;
+    if (/^\d+$/.test(hm[1])) return clampPlusOnes(Number(hm[1]));
     const value = HI_NUMBER_VALUES.find(([numRe]) => numRe.test(hm[1]));
     if (value) return clampPlusOnes(value[1]);
+  }
+
+  const party = text.match(PARTY_TOTAL_RE);
+  if (party) {
+    const total = PARTY_TOTALS.find(([re]) => re.test(party[1]));
+    if (total) return clampPlusOnes(total[1] - 1);
   }
 
   // Named companions: "bring my wife and my son" -> 2; "will bring my wife" -> 1.
@@ -221,7 +263,7 @@ function clampPlusOnes(n: number): number {
 
 /** Returns the dietary categories mentioned in a reply, without duplicates. */
 export function extractDiet(text: string): string[] {
-  text = nfc(text);
+  text = nfc(text).replace(/\b(?:not|never been)\s+(?:a\s+)?(?:vegetarian|vegan|veg|jain)\b/gi, ' ');
   const found: string[] = [];
   for (const { label, re } of DIET_PATTERNS) {
     if (!re.test(text) && !HI_DIET[label]?.test(text)) continue;
@@ -229,28 +271,45 @@ export function extractDiet(text: string): string[] {
     if (label === 'vegetarian' && found.includes('vegan')) continue;
     found.push(label);
   }
+  for (const label of multilingualDiet(text)) {
+    if (found.includes(label)) continue;
+    if (label === 'vegetarian' && found.includes('vegan')) continue;
+    found.push(label);
+  }
+  if (found.includes('vegan') && found.includes('vegetarian')) found.splice(found.indexOf('vegetarian'), 1);
   return found;
 }
 
 export function classifyReply(text: string): Intent {
   const body = nfc(text).trim();
   if (!body) return { kind: 'UNCLEAR' };
+  const ml = readMultilingual(body);
 
-  if (OPT_OUT_RE.test(body) || HI_OPT_OUT_RE.test(body)) return { kind: 'OPT_OUT' };
+  if (OPT_OUT_RE.test(body) || HI_OPT_OUT_RE.test(body) || ml.stop) return { kind: 'OPT_OUT' };
   // Runs before the decline rules, so "pata nahi" / "pakka nahi" stay UNCLEAR.
-  if (UNCERTAIN_RE.test(body) || HI_UNCERTAIN_RE.test(body)) return { kind: 'UNCLEAR' };
+  if (UNCERTAIN_RE.test(body) || HI_UNCERTAIN_RE.test(body) || CONDITIONAL_RE.test(body) || ml.maybe) return { kind: 'UNCLEAR' };
 
   // "not coming" / "can't make it" / "nahi aaunga" are declines, so strip them before looking for a yes.
   const withoutNegatedAttend = body.replace(NEGATED_ATTEND_RE, ' ').replace(HI_NEGATED_ATTEND_RE, ' ');
-  const declines = DECLINE_RE.test(body) || HI_DECLINE_RE.test(body);
-  const attends = ATTEND_RE.test(withoutNegatedAttend) || HI_ATTEND_RE.test(withoutNegatedAttend);
+  const enDeclines = DECLINE_RE.test(body) || HI_DECLINE_RE.test(body);
+  const enAttends = ATTEND_RE.test(withoutNegatedAttend) || HI_ATTEND_RE.test(withoutNegatedAttend);
 
   // A yes and a standalone "no" in the same reply ("yes and no") can't be read reliably.
   if ((YES_RE.test(body) || HI_YES_RE.test(body)) && STANDALONE_NO_RE.test(body)) return { kind: 'UNCLEAR' };
+
+  // Every other language (see lexicon.ts). A maybe in any language has already returned UNCLEAR;
+  // a yes and a no from different readings cancel out.
+  const declines = enDeclines || ml.no;
+  const attends = enAttends || ml.yes;
 
   if (declines && !attends) return { kind: 'DECLINE' };
   if (attends && !declines) {
     return { kind: 'ATTEND', plusOnes: extractPlusOnes(body), diet: extractDiet(body) };
   }
   return { kind: 'UNCLEAR' };
+}
+
+/** The languages a reply appears to be written in, for the activity log. Empty for English. */
+export function replyLanguages(text: string): string[] {
+  return readMultilingual(nfc(text)).languages;
 }

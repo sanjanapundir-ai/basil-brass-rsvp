@@ -8,6 +8,7 @@ import { actorFor } from '@/lib/session';
 import { validateRoster } from '@/lib/roster';
 
 export const dynamic = 'force-dynamic';
+export const maxDuration = 300;
 export const runtime = 'nodejs';
 
 /** Lists every event. */

@@ -1,10 +1,11 @@
 import { NextResponse } from 'next/server';
-import { applyReply, findGuestId, getEvent } from '@/lib/engine';
+import { applyReplies, findGuestId, getEvent } from '@/lib/engine';
 import { errorResponse } from '@/lib/http';
 import { parseReplies } from '@/lib/replies-file';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
+export const maxDuration = 300;
 
 /**
  * Bulk replies upload. Multipart field "file" (.xlsx or .csv).
@@ -28,6 +29,7 @@ export async function POST(request: Request, { params }: { params: { id: string 
     if (!parsed.ok) return NextResponse.json({ ok: false, error: parsed.error }, { status: 422 });
 
     const results: { row: number; guest: string; ok: boolean; error?: string }[] = [];
+    const batch: { row: number; guestId: string; text: string }[] = [];
     for (const r of parsed.rows) {
       if (r.eventId && r.eventId !== ev.id) {
         results.push({ row: r.row, guest: r.guest, ok: false, error: `This row is for ${r.eventId}, not ${ev.id}.` });
@@ -38,16 +40,15 @@ export async function POST(request: Request, { params }: { params: { id: string 
         results.push({ row: r.row, guest: r.guest, ok: false, error: `No guest "${r.guest}" in ${ev.id}.` });
         continue;
       }
-      try {
-        await applyReply(ev, guestId, r.text);
-        results.push({ row: r.row, guest: guestId, ok: true });
-      } catch (err) {
-        results.push({ row: r.row, guest: guestId, ok: false, error: err instanceof Error ? err.message : 'Failed.' });
-      }
+      batch.push({ row: r.row, guestId, text: r.text });
     }
+    // Every row is applied in one locked change, so a sheet of any size is a single save.
+    const applied = await applyReplies(ev, batch.map(({ guestId, text }) => ({ guestId, text })), 'email');
+    applied.forEach((a, i) => results.push({ row: batch[i].row, guest: a.guestId, ok: a.ok, ...(a.error ? { error: a.error } : {}) }));
+    results.sort((a, b) => a.row - b.row);
 
-    const applied = results.filter((r) => r.ok).length;
-    return NextResponse.json({ ok: true, total: results.length, applied, failed: results.length - applied, results });
+    const okCount = results.filter((r) => r.ok).length;
+    return NextResponse.json({ ok: true, total: results.length, applied: okCount, failed: results.length - okCount, results });
   } catch (err) {
     return errorResponse(err);
   }

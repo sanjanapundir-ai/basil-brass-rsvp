@@ -51,8 +51,34 @@ const EVENT_COLUMNS = [
   'rsvp_window_minutes',
 ];
 
-function normaliseHeader(value: unknown): string {
-  return String(value ?? '').trim().toLowerCase().replace(/\s+/g, '_');
+/**
+ * Column names people actually use, in English, Marathi, Hindi and other languages, mapped to the
+ * template's names. Matching ignores case, spaces, dots, dashes and underscores.
+ */
+const HEADER_ALIASES: Record<string, string[]> = {
+  guest_id: ['guest_id', 'id', 'guest id', 'guestid', 'sr', 'sr no', 'sr. no.', 'serial', 'serial no', 's no', 'no', 'number', '#', 'क्रमांक', 'अनुक्रमांक', 'अ.क्र.', 'क्र.', 'क्रम', 'आयडी', 'आईडी', 'क्रमांक संख्या'],
+  name: ['name', 'guest name', 'full name', 'guest', 'invitee', 'नाव', 'पूर्ण नाव', 'पाहुण्याचे नाव', 'नाम', 'पूरा नाम', 'अतिथि का नाम', 'मेहमान का नाम', 'nombre', 'nom', 'nome', 'имя', 'الاسم', '姓名', '名前', '이름'],
+  email: ['email', 'e-mail', 'e mail', 'email id', 'email address', 'mail', 'mail id', 'ईमेल', 'ई-मेल', 'इमेल', 'ईमेल आयडी', 'ईमेल पत्ता', 'ई-मेल पता', 'ईमेल पता', 'correo', 'courriel', 'почта', 'البريد الإلكتروني', '邮箱', '電子メール', '이메일'],
+  vip: ['vip', 'v.i.p.', 'is vip', 'important', 'priority', 'व्हीआयपी', 'वीआईपी', 'विशेष', 'खास', 'महत्त्वाचे', 'महत्वपूर्ण'],
+  phone: ['phone', 'mobile', 'mobile no', 'mobile number', 'phone number', 'whatsapp', 'whatsapp number', 'contact', 'contact no', 'cell', 'फोन', 'फ़ोन', 'मोबाईल', 'मोबाइल', 'मोबाईल नंबर', 'मोबाइल नंबर', 'संपर्क', 'व्हॉट्सअॅप', 'teléfono', 'téléphone', 'телефон', 'الهاتف', '电话', '電話'],
+  event_id: ['event_id', 'event id', 'id', 'कार्यक्रम क्रमांक'],
+  event_name: ['event_name', 'event name', 'event', 'name', 'title', 'कार्यक्रमाचे नाव', 'कार्यक्रम', 'कार्यक्रम का नाम'],
+  venue_capacity: ['venue_capacity', 'capacity', 'seats', 'venue capacity', 'क्षमता', 'आसन क्षमता', 'जागा'],
+  host_email: ['host_email', 'host email', 'host', 'organiser email', 'organizer email', 'यजमान ईमेल', 'मेज़बान ईमेल'],
+  reminder_gap_minutes: ['reminder_gap_minutes', 'reminder gap', 'reminder gap minutes', 'reminder minutes', 'reminder'],
+  rsvp_window_minutes: ['rsvp_window_minutes', 'rsvp window', 'rsvp window minutes', 'window minutes', 'window'],
+};
+const squash = (v: string) => v.normalize('NFC').trim().toLowerCase().replace(/[\s._\-–—:()]+/g, '');
+
+function normaliseHeader(value: unknown, columns: string[] = []): string {
+  const raw = String(value ?? '').trim();
+  const key = squash(raw);
+  if (!key) return '';
+  // Prefer the columns this sheet expects, so "name" means event_name on the Event sheet.
+  for (const col of [...columns, ...Object.keys(HEADER_ALIASES)]) {
+    if ((HEADER_ALIASES[col] ?? [col]).some((a) => squash(a) === key)) return col;
+  }
+  return raw.toLowerCase().replace(/\s+/g, '_');
 }
 
 function cell(value: unknown): string {
@@ -60,8 +86,14 @@ function cell(value: unknown): string {
   return String(value).trim();
 }
 
+const SHEET_ALIASES: Record<string, string[]> = {
+  guests: ['guests', 'guest', 'guest list', 'guestlist', 'invitees', 'पाहुणे', 'पाहुण्यांची यादी', 'मेहमान', 'अतिथि', 'अतिथी', 'यादी', 'invitados', 'invités', 'gäste'],
+  event: ['event', 'events', 'event details', 'details', 'कार्यक्रम', 'कार्यक्रम माहिती', 'इव्हेंट', 'evento', 'événement', 'veranstaltung'],
+};
+
 function findSheet(wb: XLSX.WorkBook, wanted: string): string | undefined {
-  return wb.SheetNames.find((n) => n.trim().toLowerCase() === wanted);
+  const names = (SHEET_ALIASES[wanted] ?? [wanted]).map(squash);
+  return wb.SheetNames.find((n) => names.includes(squash(n)));
 }
 
 /** Reads a sheet into header-keyed row objects, skipping fully blank rows. */
@@ -72,7 +104,7 @@ function readRows(
   const matrix = XLSX.utils.sheet_to_json<unknown[]>(ws, { header: 1, blankrows: false, defval: '' });
   if (matrix.length === 0) return { missing: columns, rows: [] };
 
-  const headers = (matrix[0] as unknown[]).map(normaliseHeader);
+  const headers = (matrix[0] as unknown[]).map((h) => normaliseHeader(h, columns));
   const missing = columns.filter((c) => !headers.includes(c));
   const rows: { rowNumber: number; values: Record<string, string> }[] = [];
 
@@ -88,9 +120,9 @@ function readRows(
 }
 
 function parseYesNo(value: string): boolean | null {
-  const v = value.trim().toLowerCase();
-  if (v === '' || ['no', 'n', 'false', '0'].includes(v)) return false;
-  if (['yes', 'y', 'true', '1', 'vip'].includes(v)) return true;
+  const v = value.normalize('NFC').trim().toLowerCase();
+  if (v === '' || ['no', 'n', 'false', '0', '-', 'नाही', 'नहीं', 'ना', 'नको', 'non', 'nein', 'não', 'нет', 'لا', '否', 'いいえ', '아니요'].includes(v)) return false;
+  if (['yes', 'y', 'true', '1', 'vip', '✓', '✔', 'x', 'हो', 'होय', 'हाँ', 'हां', 'हा', 'sí', 'si', 'oui', 'ja', 'sim', 'да', 'نعم', '是', 'はい', '네'].includes(v)) return true;
   return null;
 }
 
@@ -174,6 +206,14 @@ export function validateRoster(buffer: ArrayBuffer | Buffer | Uint8Array): Roste
 
   // ---- Guests sheet ----
   const guestRead = readRows(wb.Sheets[guestSheet!], GUEST_COLUMNS);
+  // A list without a guest_id column gets IDs G0001, G0002... in row order. VIP is optional too.
+  if (guestRead.missing.includes('guest_id')) {
+    const width = Math.max(3, String(guestRead.rows.length).length);
+    guestRead.rows.forEach((r, i) => { r.values.guest_id = `G${String(i + 1).padStart(width, '0')}`; });
+    guestRead.missing = guestRead.missing.filter((c) => c !== 'guest_id');
+    if (guestRead.rows.length) warnings.push('The guest list had no guest_id column, so IDs were numbered in row order.');
+  }
+  if (guestRead.missing.includes('vip')) guestRead.missing = guestRead.missing.filter((c) => c !== 'vip');
   if (guestRead.missing.length) {
     errors.push(`The Guests sheet is missing column(s): ${guestRead.missing.join(', ')}.`);
   }

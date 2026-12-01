@@ -1,5 +1,5 @@
 import { readReplyWithAI } from './ai';
-import { classifyReply, type Intent } from './classify';
+import { classifyReply, replyLanguages, type Intent } from './classify';
 import { config, type TimeMode } from './config';
 import { flushQueue, queueMail } from './messaging';
 import type { GuestInput, Roster } from './roster';
@@ -151,14 +151,13 @@ function partySeats(g: GuestState): number {
 
 function snapshot(ev: EventRecord, at: number) {
   const tl = (ev.timeline ??= []);
-  const attending = ev.guests.filter((g) => g.status === 'ATTENDING');
-  const point: TimelinePoint = {
-    at,
-    attending: attending.length,
-    declined: ev.guests.filter((g) => g.status === 'DECLINED').length,
-    waiting: ev.guests.filter((g) => g.status === 'NO_REPLY').length,
-    seats: attending.reduce((n, g) => n + partySeats(g), 0),
-  };
+  // One pass over the guests, so a bulk upload to a very large list stays fast.
+  const point: TimelinePoint = { at, attending: 0, declined: 0, waiting: 0, seats: 0 };
+  for (const g of ev.guests) {
+    if (g.status === 'ATTENDING') { point.attending++; point.seats += partySeats(g); }
+    else if (g.status === 'DECLINED') point.declined++;
+    else if (g.status === 'NO_REPLY') point.waiting++;
+  }
   const last = tl[tl.length - 1];
   if (last && last.at === at) tl[tl.length - 1] = point;
   else tl.push(point);
@@ -170,7 +169,7 @@ function snapshot(ev: EventRecord, at: number) {
 // ---------------------------------------------------------------------------
 
 function linkLine(ev: EventRecord, g: GuestState): string {
-  return `Answer in one click: ${rsvpUrl(ev.id, g.id)}\n`;
+  return `Answer in one click (English, हिंदी, मराठी and more): ${rsvpUrl(ev.id, g.id)}\n`;
 }
 
 function inviteMail(ev: EventRecord, g: GuestState, at: number) {
@@ -368,7 +367,35 @@ export async function applyReply(
   text: string,
   via: GuestState['replyVia'] = 'email',
 ): Promise<void> {
-  await mutate(evOrId, async (ev) => {
+  await mutate(evOrId, (ev) => readAndApply(ev, guestId, text, via));
+}
+
+/**
+ * Many replies at once (a bulk upload), in one locked change and one save, however many rows there are.
+ * Each row succeeds or fails on its own, exactly as if it had arrived separately.
+ */
+export async function applyReplies(
+  evOrId: EventRecord | string,
+  rows: { guestId: string; text: string }[],
+  via: GuestState['replyVia'] = 'host',
+): Promise<{ guestId: string; ok: boolean; error?: string }[]> {
+  const { result } = await mutate(evOrId, async (ev) => {
+    const out: { guestId: string; ok: boolean; error?: string }[] = [];
+    for (const r of rows) {
+      try {
+        await readAndApply(ev, r.guestId, r.text, via);
+        out.push({ guestId: r.guestId, ok: true });
+      } catch (err) {
+        out.push({ guestId: r.guestId, ok: false, error: err instanceof Error ? err.message : 'Failed.' });
+      }
+    }
+    return out;
+  });
+  return result;
+}
+
+async function readAndApply(ev: EventRecord, guestId: string, text: string, via: GuestState['replyVia']): Promise<void> {
+  {
     const g = findGuest(ev, guestId);
     const at = nowFor(ev);
 
@@ -387,8 +414,10 @@ export async function applyReply(
     }
     g.lastReplyText = text.slice(0, 2000);
     g.replyVia = via;
-    await applyIntent(ev, g, intent, at, aiNote);
-  });
+    const langs = replyLanguages(text);
+    const langNote = langs.length ? ` (read as ${langs.slice(0, 2).join(' / ')})` : '';
+    await applyIntent(ev, g, intent, at, aiNote || langNote);
+  }
 }
 
 /** A structured answer from the one-click RSVP form or the host's guest editor. No reading needed. */
@@ -415,8 +444,15 @@ export async function applyStructuredReply(
   return ev;
 }
 
+/** Guest lookup by ID, indexed once per guest list so lists of any size stay fast. */
+const guestIndex = new WeakMap<GuestState[], { size: number; byId: Map<string, GuestState> }>();
 function findGuest(ev: EventRecord, guestId: string): GuestState {
-  const g = ev.guests.find((x) => x.id === guestId);
+  let idx = guestIndex.get(ev.guests);
+  if (!idx || idx.size !== ev.guests.length) {
+    idx = { size: ev.guests.length, byId: new Map(ev.guests.map((x) => [x.id, x])) };
+    guestIndex.set(ev.guests, idx);
+  }
+  const g = idx.byId.get(guestId);
   if (!g) throw new RsvpError(`No guest ${guestId} in ${ev.id}.`, 'NOT_FOUND');
   return g;
 }
@@ -481,7 +517,8 @@ async function applyIntent(ev: EventRecord, g: GuestState, intent: Intent, at: n
             `Hi ${firstName(g.name)},\n\n` +
             `Thanks for your reply. We couldn't tell whether you're coming.\n\n` +
             linkLine(ev, g) +
-            `\nOr answer with a plain "yes" or "no", and tell us how many people you're bringing.\n\n` +
+            `\nOr answer with a plain "yes" or "no", and tell us how many people you're bringing.\n` +
+            `Any language is fine. You can also just reply 1 (or 👍) for yes, 2 (or 👎) for no.\n\n` +
             `Thank you,\nBasil & Brass`,
           at,
         });
@@ -707,7 +744,7 @@ export async function updateGuest(
 /** Changes event settings. The window can only be extended while it is open. */
 export async function updateEvent(
   id: string,
-  patch: { name?: string; capacity?: number; hostEmail?: string; venue?: string; eventDate?: string; extendMinutes?: number },
+  patch: { name?: string; capacity?: number; hostEmail?: string; venue?: string; eventDate?: string; extendMinutes?: number; notifyGuests?: boolean },
 ): Promise<EventRecord> {
   const { ev } = await mutate(id, (ev) => {
     const at = nowFor(ev);
@@ -734,8 +771,80 @@ export async function updateEvent(
       changes.push(`window extended ${patch.extendMinutes} min`);
     }
     if (changes.length) log(ev, at, `Event updated by host: ${changes.join(', ')}`);
+
+    // Guests hear about changes that affect them (name, date, venue, more time to reply), unless the host
+    // switches it off. Guests who declined or opted out are not written to.
+    const guestFacing: string[] = [];
+    if (changes.includes('name')) guestFacing.push(`The event is now called ${ev.name}.`);
+    if (changes.includes('date')) guestFacing.push(ev.eventDate ? `New date and time: ${friendly(new Date(ev.eventDate).getTime())}.` : 'The date is to be confirmed.');
+    if (changes.includes('venue')) guestFacing.push(ev.venue ? `New venue: ${ev.venue}.` : 'The venue is to be confirmed.');
+    if (patch.extendMinutes && !ev.closed) guestFacing.push(`You now have until ${friendly(ev.closeAt)} to reply.`);
+    if (guestFacing.length && patch.notifyGuests !== false) {
+      const n = announceTo(ev, 'invited', `Update: ${ev.name}`, `There is an update to ${ev.name}.\n\n${guestFacing.join('\n')}`, at);
+      log(ev, at, `Update emailed to ${n} guest${n === 1 ? '' : 's'}`);
+    }
   });
   return ev;
+}
+
+export type Audience = 'invited' | 'attending' | 'waiting' | 'waitlisted' | 'everyone';
+
+/** Who an announcement goes to. Opted-out guests never get one; declined guests only with 'everyone'. */
+function audienceOf(ev: EventRecord, audience: Audience): GuestState[] {
+  return ev.guests.filter((g) => {
+    if (g.optedOut) return false;
+    switch (audience) {
+      case 'attending': return g.status === 'ATTENDING';
+      case 'waiting': return g.status === 'NO_REPLY';
+      case 'waitlisted': return g.status === 'WAITLISTED';
+      case 'everyone': return true;
+      default: return g.status !== 'DECLINED';
+    }
+  });
+}
+
+function announceTo(ev: EventRecord, audience: Audience, subject: string, body: string, at: number): number {
+  const list = audienceOf(ev, audience);
+  for (const g of list) {
+    queueMail(ev, {
+      eventId: ev.id,
+      guestId: g.id,
+      to: g.email,
+      subject: `[${ev.id}] ${subject}`,
+      body: `Hi ${firstName(g.name)},\n\n${body.trim()}\n\n${linkLine(ev, g)}\nThank you,\nBasil & Brass`,
+      at,
+    });
+  }
+  return list.length;
+}
+
+/** The host emails a group of guests (any number) from the event page. */
+export async function announce(
+  id: string,
+  input: { audience: Audience; subject: string; body: string },
+  by: string,
+): Promise<{ sent: number }> {
+  const subject = input.subject.trim().slice(0, 200);
+  const body = input.body.trim().slice(0, 5000);
+  if (!subject || !body) throw new RsvpError('Write a subject and a message.', 'BAD_INPUT');
+  const { result } = await mutate(id, (ev) => {
+    const at = nowFor(ev);
+    const sent = announceTo(ev, input.audience, subject.replace(/^\[[^\]]+\]\s*/, ''), body, at);
+    log(ev, at, `Update "${subject}" emailed to ${sent} guest${sent === 1 ? '' : 's'} (${input.audience}, by ${by})`);
+    return { sent };
+  });
+  return result;
+}
+
+/** How many guests each audience reaches, for the composer. */
+export function audienceCounts(ev: EventRecord): Record<Audience, number> {
+  return {
+    invited: audienceOf(ev, 'invited').length,
+    attending: audienceOf(ev, 'attending').length,
+    waiting: audienceOf(ev, 'waiting').length,
+    waitlisted: audienceOf(ev, 'waitlisted').length,
+    everyone: audienceOf(ev, 'everyone').length,
+  };
 }
 
 /** Sends host-approved messages to guests (from the assistant's proposals). */
@@ -802,7 +911,18 @@ export async function advanceManual(id: string, minutes: number): Promise<EventR
 }
 
 /** Finds a guest by ID or email, for replies submitted through the UI or inbound email. */
+const lookupIndex = new WeakMap<GuestState[], { size: number; map: Map<string, string> }>();
 export function findGuestId(ev: EventRecord, idOrEmail: string): string | undefined {
-  const key = idOrEmail.trim().toLowerCase();
-  return ev.guests.find((g) => g.id.toLowerCase() === key || g.email.toLowerCase() === key)?.id;
+  const key = idOrEmail.normalize('NFC').trim().toLowerCase();
+  let idx = lookupIndex.get(ev.guests);
+  if (!idx || idx.size !== ev.guests.length) {
+    const map = new Map<string, string>();
+    for (const g of ev.guests) {
+      if (!map.has(g.email.toLowerCase())) map.set(g.email.toLowerCase(), g.id);
+      map.set(g.id.toLowerCase(), g.id);
+    }
+    idx = { size: ev.guests.length, map };
+    lookupIndex.set(ev.guests, idx);
+  }
+  return idx.map.get(key);
 }

@@ -75,28 +75,28 @@ export default async function Overview() {
 
       {t.events > 0 && (
         <section className="tiles" aria-label="Key numbers">
-          <div className="tile">
+          <Link href="/events" className="tile tile-link" aria-label="Reply rate: open events">
             <span className="tile-label">Reply rate</span>
             <span className="tile-value"><CountUp value={Math.round(replyRate * 100)} /><small>%</small></span>
             <span className="tile-note">{t.responded} of {t.guests} guests</span>
             <Sparkline values={trend(events, (pt) => pt.attending + pt.declined)} color="var(--brass)" />
-          </div>
-          <div className="tile">
+          </Link>
+          <Link href="/events" className="tile tile-link" aria-label="Seats confirmed: open events">
             <span className="tile-label">Seats confirmed</span>
             <span className="tile-value"><CountUp value={t.seatsConfirmed} /><small> / {t.capacity}</small></span>
             <span className="tile-note">across open events</span>
             <Sparkline values={trend(events, (pt) => pt.seats)} />
-          </div>
-          <div className="tile feature">
+          </Link>
+          <Link href={open[0] ? `/events/${encodeURIComponent(open[0].eventId)}` : '/events'} className="tile feature tile-link" aria-label="Forecast at close: open the event">
             <span className="tile-label">Forecast at close</span>
             <span className="tile-value"><CountUp value={forecast} /></span>
             <span className="tile-note">{open.length ? `likely ${forecastLow} to ${forecastHigh} seats` : 'no open events'}</span>
-          </div>
-          <div className={`tile ${high ? 'alert' : ''}`}>
+          </Link>
+          <a href="#attention" className={`tile tile-link ${high ? 'alert' : ''}`} aria-label="Needs attention: jump to the list">
             <span className="tile-label">Needs attention</span>
             <span className="tile-value"><CountUp value={high} /></span>
             <span className="tile-note">{t.atRisk} at risk · {p.actions.length} suggestions</span>
-          </div>
+          </a>
         </section>
       )}
 
@@ -112,7 +112,7 @@ export default async function Overview() {
         </section>
       ) : (
         <div className="split">
-          <section className="card">
+          <section className="card" id="attention">
             <div className="card-head">
               <h2>Needs attention</h2>
               <span className="subtle">{p.actions.length} item{p.actions.length === 1 ? '' : 's'}</span>

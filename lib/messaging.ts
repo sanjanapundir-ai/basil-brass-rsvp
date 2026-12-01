@@ -1,6 +1,6 @@
 import { config } from './config';
 import type { EventRecord } from './engine';
-import { addOutbox, setDelivery, type Channel, type OutboxEntry } from './store';
+import { addOutbox, setDelivery, setDeliveryMany, type Channel, type OutboxEntry } from './store';
 import { recordError } from './telemetry';
 
 /**
@@ -53,30 +53,67 @@ export async function flushQueue(ev: EventRecord): Promise<void> {
   });
   await addOutbox(entries);
 
-  for (const e of entries) {
-    if (e.delivered !== 'pending') continue;
+  const pending = entries.filter((e) => e.delivered === 'pending');
+  const emails = pending.filter((e) => e.channel !== 'whatsapp');
+  const whatsapps = pending.filter((e) => e.channel === 'whatsapp');
+
+  // Email: Resend's batch endpoint takes 100 messages a call, so 10,000 invitations are 100 requests.
+  for (let i = 0; i < emails.length; i += 100) {
+    const chunk = emails.slice(i, i + 100);
     try {
-      if (e.channel === 'whatsapp') await sendWhatsApp(e);
-      else await sendEmail(e);
+      if (chunk.length === 1) await sendEmail(chunk[0]);
+      else await sendEmailBatch(chunk);
+      await setDeliveryMany(chunk, 'sent');
+    } catch (err) {
+      await setDeliveryMany(chunk, 'failed', err instanceof Error ? err.message.slice(0, 200) : 'delivery failed');
+      recordError('deliver.email', err);
+    }
+  }
+
+  // WhatsApp: one message per request, 8 at a time.
+  await inParallel(whatsapps, 8, async (e) => {
+    try {
+      await sendWhatsApp(e);
       await setDelivery(e, 'sent');
     } catch (err) {
       await setDelivery(e, 'failed', err instanceof Error ? err.message.slice(0, 200) : 'delivery failed');
-      recordError(`deliver.${e.channel}`, err);
+      recordError('deliver.whatsapp', err);
     }
-  }
+  });
+}
+
+async function inParallel<T>(items: T[], limit: number, fn: (item: T) => Promise<void>): Promise<void> {
+  let next = 0;
+  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (next < items.length) await fn(items[next++]);
+  });
+  await Promise.all(workers);
+}
+
+function emailPayload(e: OutboxEntry) {
+  return {
+    from: config.emailFrom,
+    to: [e.to],
+    subject: e.subject,
+    text: e.body,
+    ...(process.env.EMAIL_REPLY_TO ? { reply_to: process.env.EMAIL_REPLY_TO } : {}),
+  };
+}
+
+async function sendEmailBatch(chunk: OutboxEntry[]): Promise<void> {
+  const res = await fetch('https://api.resend.com/emails/batch', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${config.resendApiKey}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify(chunk.map(emailPayload)),
+  });
+  if (!res.ok) throw new Error(`Resend batch responded ${res.status}`);
 }
 
 async function sendEmail(e: OutboxEntry): Promise<void> {
   const res = await fetch('https://api.resend.com/emails', {
     method: 'POST',
     headers: { Authorization: `Bearer ${config.resendApiKey}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      from: config.emailFrom,
-      to: [e.to],
-      subject: e.subject,
-      text: e.body,
-      ...(process.env.EMAIL_REPLY_TO ? { reply_to: process.env.EMAIL_REPLY_TO } : {}),
-    }),
+    body: JSON.stringify(emailPayload(e)),
   });
   if (!res.ok) throw new Error(`Resend responded ${res.status}`);
 }

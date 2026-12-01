@@ -36,6 +36,7 @@ const ReplyReading = z.object({
 });
 
 const READER_SYSTEM = `You read one guest's emailed reply to an event invitation and say what they meant.
+The reply can be in any language, script or mix of languages (for example Hinglish, Tanglish, Arabizi or emoji). Read it in that language; answer in English.
 
 intent:
 - ATTEND: they are clearly coming.

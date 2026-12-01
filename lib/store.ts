@@ -124,17 +124,36 @@ export async function addOutbox(entries: OutboxEntry[]): Promise<OutboxEntry[]> 
     }
     return entries;
   }
+  // Multi-row inserts, 500 messages a statement (9 parameters each, well under Postgres's 65,535).
   await tx(async (client) => {
-    for (const e of entries) {
+    for (let i = 0; i < entries.length; i += 500) {
+      const chunk = entries.slice(i, i + 500);
+      const values: unknown[] = [];
+      const rows = chunk.map((e, j) => {
+        values.push(e.eventId, e.channel ?? 'email', e.guestId ?? null, e.to, e.subject, e.body, e.at, e.delivered, e.error ?? null);
+        return '(' + Array.from({ length: 9 }, (_, k) => '$' + (j * 9 + k + 1)).join(', ') + ')';
+      });
       const res = await client.query(
         `INSERT INTO outbox (event_id, channel, guest_id, to_addr, subject, body, at, delivered, error)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
-        [e.eventId, e.channel ?? 'email', e.guestId ?? null, e.to, e.subject, e.body, e.at, e.delivered, e.error ?? null],
+         VALUES ${rows.join(', ')} RETURNING id`,
+        values,
       );
-      e.id = Number(res.rows[0].id);
+      // RETURNING keeps the VALUES order for a single multi-row insert.
+      res.rows.forEach((r: { id: string | number }, j: number) => { chunk[j].id = Number(r.id); });
     }
   });
   return entries;
+}
+
+/** Marks many messages at once (one statement per outcome), for large sends. */
+export async function setDeliveryMany(entries: OutboxEntry[], delivered: OutboxEntry['delivered'], error?: string): Promise<void> {
+  if (!entries.length) return;
+  for (const e of entries) { e.delivered = delivered; e.error = error; }
+  if (!dbEnabled()) return;
+  const ids = entries.map((e) => e.id).filter((id): id is number => typeof id === 'number');
+  for (let i = 0; i < ids.length; i += 5000) {
+    await q('UPDATE outbox SET delivered = $2, error = $3 WHERE id = ANY($1::bigint[])', [ids.slice(i, i + 5000), delivered, error ?? null]);
+  }
 }
 
 export async function setDelivery(entry: OutboxEntry, delivered: OutboxEntry['delivered'], error?: string): Promise<void> {

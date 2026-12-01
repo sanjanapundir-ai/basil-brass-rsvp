@@ -7,3 +7,4 @@ next-env.d.ts
 .env*
 test-results
 playwright-report
+evals/assistant-results.json

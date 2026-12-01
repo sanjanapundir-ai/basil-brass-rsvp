@@ -10,7 +10,7 @@ import GuestBoard, { type BoardGuest } from '@/components/GuestBoard';
 import { IconAlert, IconClock, IconDownload, IconMail, IconPrinter } from '@/components/Icons';
 import ReplyUpload from '@/components/ReplyUpload';
 import { listAudit } from '@/lib/audit';
-import { formatHeadcountBody, getEvent, nowFor } from '@/lib/engine';
+import { formatHeadcountBody, getEvent, nowFor, audienceCounts } from '@/lib/engine';
 import { eventTime, HEALTH_LABEL, when } from '@/lib/format';
 import { eventInsights } from '@/lib/insights';
 import { rsvpUrl } from '@/lib/rsvp-link';
@@ -30,7 +30,7 @@ const TABS = [
   { key: 'settings', label: 'Settings' },
 ] as const;
 
-export default async function EventPage({ params, searchParams }: { params: { id: string }; searchParams: { tab?: string } }) {
+export default async function EventPage({ params, searchParams }: { params: { id: string }; searchParams: { tab?: string; filter?: string; q?: string } }) {
   const id = decodeURIComponent(params.id);
   const ev = await getEvent(id);
   if (!ev) notFound();
@@ -111,17 +111,17 @@ export default async function EventPage({ params, searchParams }: { params: { id
               <ReplyMeter rate={i.responseRate} />
               <CapacityMeter confirmed={i.seatsConfirmed} expected={f.final ? 0 : f.expected} capacity={ev.capacity} />
               <div className="counts">
-                <span><b>{i.counts.attending}</b> attending</span>
-                <span><b>{i.counts.noReply}</b> waiting</span>
-                <span><b>{i.counts.declined}</b> declined</span>
-                {i.counts.waitlisted > 0 && <span><b>{i.counts.waitlisted}</b> waitlisted</span>}
+                <Link className="count-link" href={`${base}?filter=ATTENDING#guests`} scroll={false}><b>{i.counts.attending}</b> attending</Link>
+                <Link className="count-link" href={`${base}?filter=NO_REPLY#guests`} scroll={false}><b>{i.counts.noReply}</b> waiting</Link>
+                <Link className="count-link" href={`${base}?filter=DECLINED#guests`} scroll={false}><b>{i.counts.declined}</b> declined</Link>
+                {i.counts.waitlisted > 0 && <Link className="count-link" href={`${base}?filter=WAITLISTED#guests`} scroll={false}><b>{i.counts.waitlisted}</b> waitlisted</Link>}
               </div>
             </div>
           </section>
           <section className="card">
             <div className="card-head" style={{ marginBottom: 10 }}><h3>Dietary needs</h3><span className="subtle">{dietEntries.reduce((n, [, c]) => n + c, 0)} noted</span></div>
             {dietEntries.length ? (
-              <div className="chips">{dietEntries.map(([d, n]) => <span key={d} className="pill plain">{d} <b>{n}</b></span>)}</div>
+              <div className="chips">{dietEntries.map(([d, n]) => <Link key={d} href={`${base}?q=${encodeURIComponent(d)}#guests`} scroll={false} className="pill plain count-link" title={`Show guests with ${d}`}>{d} <b>{n}</b></Link>)}</div>
             ) : <p className="muted" style={{ margin: 0 }}>None noted yet.</p>}
           </section>
         </div>
@@ -153,7 +153,7 @@ export default async function EventPage({ params, searchParams }: { params: { id
         </section>
       )}
 
-      <nav className="tabs" aria-label="Event sections">
+      <nav className="tabs" id="guests" aria-label="Event sections">
         {TABS.map((t) => (
           <Link key={t.key} href={t.key === 'guests' ? base : `${base}?tab=${t.key}`} aria-current={tab === t.key ? 'page' : undefined} scroll={false}>
             {t.label}{t.key === 'messages' ? ` (${outbox.length})` : ''}
@@ -163,6 +163,9 @@ export default async function EventPage({ params, searchParams }: { params: { id
 
       {tab === 'guests' && (
         <GuestBoard
+          key={`${searchParams.filter ?? ''}|${searchParams.q ?? ''}`}
+          initialFilter={searchParams.filter}
+          initialQuery={searchParams.q}
           eventId={ev.id}
           closed={ev.closed}
           guests={guests}
@@ -197,7 +200,7 @@ export default async function EventPage({ params, searchParams }: { params: { id
 
       {tab === 'settings' && (
         <div className="stack">
-          <EventSettings id={ev.id} name={ev.name} capacity={ev.capacity} hostEmail={ev.hostEmail} venue={ev.venue} eventDate={ev.eventDate} closed={ev.closed} isOwner={user?.role === 'owner'} />
+          <EventSettings id={ev.id} name={ev.name} capacity={ev.capacity} hostEmail={ev.hostEmail} venue={ev.venue} eventDate={ev.eventDate} closed={ev.closed} isOwner={user?.role === 'owner'} audience={audienceCounts(ev)} />
           {!ev.closed && (
             <section className="card">
               <div className="card-head"><h3>Record replies that came in elsewhere</h3></div>
