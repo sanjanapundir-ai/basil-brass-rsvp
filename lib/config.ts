@@ -18,8 +18,15 @@
 export type EmailMode = 'simulated' | 'resend' | 'smtp';
 export type TimeMode = 'real' | 'manual';
 
+const requestedEmailMode = (['resend', 'smtp'].includes(process.env.EMAIL_MODE ?? '') ? process.env.EMAIL_MODE : 'simulated') as EmailMode;
+// Gmail (smtp) chosen but its login not added yet: keep simulating rather than failing every email,
+// so a deploy never breaks delivery. Real sending starts on the first deploy after both are set.
+const smtpReady = Boolean(process.env.SMTP_USER && process.env.SMTP_PASS);
+
 export const config = {
-  emailMode: (['resend', 'smtp'].includes(process.env.EMAIL_MODE ?? '') ? process.env.EMAIL_MODE : 'simulated') as EmailMode,
+  emailMode: (requestedEmailMode === 'smtp' && !smtpReady ? 'simulated' : requestedEmailMode) as EmailMode,
+  /** True when EMAIL_MODE=smtp but SMTP_USER or SMTP_PASS is missing (email is simulated meanwhile). */
+  emailSetupPending: requestedEmailMode === 'smtp' && !smtpReady,
   defaultTimeMode: (process.env.TIME_MODE === 'manual' ? 'manual' : 'real') as TimeMode,
   resendApiKey: process.env.RESEND_API_KEY ?? '',
   smtp: {
