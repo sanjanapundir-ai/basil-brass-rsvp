@@ -23,10 +23,19 @@ const requestedEmailMode = (['resend', 'smtp'].includes(process.env.EMAIL_MODE ?
 // so a deploy never breaks delivery. Real sending starts on the first deploy after both are set.
 const smtpReady = Boolean(process.env.SMTP_USER && process.env.SMTP_PASS);
 
+const resendReady = Boolean(process.env.RESEND_API_KEY);
+
 export const config = {
-  emailMode: (requestedEmailMode === 'smtp' && !smtpReady ? 'simulated' : requestedEmailMode) as EmailMode,
+  // Gmail not set up but a Resend key is: send through Resend. Neither: simulate.
+  emailMode: (requestedEmailMode === 'smtp' && !smtpReady ? (resendReady ? 'resend' : 'simulated') : requestedEmailMode) as EmailMode,
   /** True when EMAIL_MODE=smtp but SMTP_USER or SMTP_PASS is missing (email is simulated meanwhile). */
-  emailSetupPending: requestedEmailMode === 'smtp' && !smtpReady,
+  emailSetupPending: requestedEmailMode === 'smtp' && !smtpReady && !resendReady,
+  /** In Gmail mode, a message Gmail refuses is retried through Resend when RESEND_API_KEY is set. */
+  resendBackup: requestedEmailMode === 'smtp' && smtpReady && resendReady,
+  /** Resend only sends from a verified domain; without one it must use its shared test sender. */
+  resendFrom:
+    process.env.RESEND_FROM ||
+    (requestedEmailMode === 'resend' && process.env.EMAIL_FROM ? process.env.EMAIL_FROM : 'Basil & Brass <onboarding@resend.dev>'),
   defaultTimeMode: (process.env.TIME_MODE === 'manual' ? 'manual' : 'real') as TimeMode,
   resendApiKey: process.env.RESEND_API_KEY ?? '',
   smtp: {

@@ -65,8 +65,21 @@ export async function flushQueue(ev: EventRecord): Promise<void> {
         await sendSmtp(e);
         await setDelivery(e, 'sent');
       } catch (err) {
-        await setDelivery(e, 'failed', err instanceof Error ? err.message.slice(0, 200) : 'delivery failed');
         recordError('deliver.email', err);
+        const gmailError = err instanceof Error ? err.message : 'delivery failed';
+        if (config.resendBackup) {
+          try {
+            await sendEmail(e);
+            await setDelivery(e, 'sent');
+            return;
+          } catch (backupErr) {
+            recordError('deliver.email.resend', backupErr);
+            const why = backupErr instanceof Error ? backupErr.message : 'failed';
+            await setDelivery(e, 'failed', `Gmail: ${gmailError.slice(0, 90)} | Resend: ${why.slice(0, 100)}`);
+            return;
+          }
+        }
+        await setDelivery(e, 'failed', gmailError.slice(0, 200));
       }
     });
     emails.length = 0;
@@ -106,12 +119,14 @@ async function inParallel<T>(items: T[], limit: number, fn: (item: T) => Promise
 }
 
 function emailPayload(e: OutboxEntry) {
+  // Replies go to the studio's own address (EMAIL_REPLY_TO, else the Gmail account) even when Resend sends.
+  const replyTo = process.env.EMAIL_REPLY_TO || (config.smtp.user || undefined);
   return {
-    from: config.emailFrom,
+    from: config.resendFrom,
     to: [e.to],
     subject: e.subject,
     text: e.body,
-    ...(process.env.EMAIL_REPLY_TO ? { reply_to: process.env.EMAIL_REPLY_TO } : {}),
+    ...(replyTo ? { reply_to: replyTo } : {}),
   };
 }
 
@@ -145,7 +160,7 @@ async function sendEmailBatch(chunk: OutboxEntry[]): Promise<void> {
     headers: { Authorization: `Bearer ${config.resendApiKey}`, 'Content-Type': 'application/json' },
     body: JSON.stringify(chunk.map(emailPayload)),
   });
-  if (!res.ok) throw new Error(`Resend batch responded ${res.status}`);
+  if (!res.ok) throw new Error(`Resend ${res.status}: ${(await res.text()).slice(0, 160)}`);
 }
 
 async function sendEmail(e: OutboxEntry): Promise<void> {
@@ -154,7 +169,7 @@ async function sendEmail(e: OutboxEntry): Promise<void> {
     headers: { Authorization: `Bearer ${config.resendApiKey}`, 'Content-Type': 'application/json' },
     body: JSON.stringify(emailPayload(e)),
   });
-  if (!res.ok) throw new Error(`Resend responded ${res.status}`);
+  if (!res.ok) throw new Error(`Resend ${res.status}: ${(await res.text()).slice(0, 160)}`);
 }
 
 async function sendWhatsApp(e: OutboxEntry): Promise<void> {
