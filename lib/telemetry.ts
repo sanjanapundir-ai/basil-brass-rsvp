@@ -78,5 +78,10 @@ async function alert(where: string, message: string): Promise<void> {
 export async function recentOps<T>(kind: 'cron' | 'error', limit = 10): Promise<T[]> {
   if (!dbEnabled()) return (kind === 'cron' ? telemetry.cron : telemetry.errors).slice(0, limit) as T[];
   const rows = await q<{ data: T }>('SELECT data FROM ops_events WHERE kind = $1 ORDER BY at DESC LIMIT $2', [kind, limit]);
-  return rows.map((r) => r.data);
+  // Older stored errors may predate redaction, so blank secrets again on the way out.
+  return rows.map((r) =>
+    kind === 'error' && r.data && typeof (r.data as { message?: unknown }).message === 'string'
+      ? ({ ...r.data, message: redactSecrets((r.data as unknown as { message: string }).message) } as T)
+      : r.data,
+  );
 }
