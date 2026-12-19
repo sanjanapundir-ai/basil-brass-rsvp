@@ -35,7 +35,13 @@ async function mustGet(id: string): Promise<EventRecord> {
 }
 
 /** Tool definitions shared by Claude and Gemini. */
-const tool = <S extends z.ZodTypeAny>(t: NeutralTool<S>) => t as unknown as NeutralTool;
+const tool = <S extends z.ZodTypeAny>(t: NeutralTool<S>) =>
+  ({ ...t, run: async (input: z.infer<S>) => simulatedTimes(await t.run(input)) }) as unknown as NeutralTool;
+
+/** Demo events count time from 00:00 on 1 Jan 1970; show those times as simulated-clock times, never as dates. */
+export function simulatedTimes(text: string): string {
+  return text.replace(/1970-01-01[T ](\d\d:\d\d)(?::\d\d(?:\.\d+)?)?(?:Z| UTC)?/g, 'simulated clock $1');
+}
 
 function buildTools(actor: string, proposals: Proposal[]): NeutralTool[] {
   return [

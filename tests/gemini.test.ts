@@ -85,3 +85,12 @@ describe('keeping keys out of error messages', () => {
     expect(await geminiJson('s', 'u', z.object({}))).toEqual({});
   });
 });
+
+describe('assistant times for demo events', () => {
+  it('shows simulated-clock times instead of 1970 dates', async () => {
+    const { simulatedTimes } = await import('../app/api/agent/route');
+    expect(simulatedTimes('"closesAt":"1970-01-01T01:00:00.000Z"')).toBe('"closesAt":"simulated clock 01:00"');
+    expect(simulatedTimes('1970-01-01 00:00 UTC  Invitations sent')).toBe('simulated clock 00:00  Invitations sent');
+    expect(simulatedTimes('2026-12-19T17:00:00.000Z')).toBe('2026-12-19T17:00:00.000Z');
+  });
+});
