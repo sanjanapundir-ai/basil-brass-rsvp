@@ -10,7 +10,8 @@ const esc = (v: string | number) => {
 };
 
 /** The caterer pack as CSV: one row per confirmed party, with seats and dietary needs. */
-export async function GET(_req: Request, { params }: { params: { id: string } }) {
+export async function GET(_req: Request, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   try {
     const ev = await getEvent(decodeURIComponent(params.id));
     if (!ev) return new Response('No such event.', { status: 404 });

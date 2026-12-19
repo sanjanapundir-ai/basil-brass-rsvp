@@ -11,7 +11,8 @@ export const maxDuration = 300;
 const AUDIENCES: Audience[] = ['invited', 'attending', 'waiting', 'waitlisted', 'everyone'];
 
 /** Emails an update to a group of guests. Body: { audience, subject, body }. */
-export async function POST(request: Request, { params }: { params: { id: string } }) {
+export async function POST(request: Request, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   try {
     const actor = await actorFor(request);
     const b = (await request.json().catch(() => null)) ?? {};

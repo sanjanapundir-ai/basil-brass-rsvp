@@ -12,7 +12,8 @@ export const runtime = 'nodejs';
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /** Current state of an event, with its outbox. Due reminders are sent before this returns. */
-export async function GET(_req: Request, { params }: { params: { id: string } }) {
+export async function GET(_req: Request, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   try {
     const ev = await getEvent(decodeURIComponent(params.id));
     if (!ev) return NextResponse.json({ ok: false, error: `No event ${params.id}.` }, { status: 404 });
@@ -23,7 +24,8 @@ export async function GET(_req: Request, { params }: { params: { id: string } })
 }
 
 /** Changes event settings. Body: any of { name, capacity, hostEmail, venue, eventDate, extendMinutes }. */
-export async function PATCH(request: Request, { params }: { params: { id: string } }) {
+export async function PATCH(request: Request, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   try {
     const actor = await actorFor(request);
     const b = (await request.json().catch(() => null)) ?? {};
@@ -47,7 +49,8 @@ export async function PATCH(request: Request, { params }: { params: { id: string
 }
 
 /** Deletes an event and its message history. Owner only. */
-export async function DELETE(request: Request, { params }: { params: { id: string } }) {
+export async function DELETE(request: Request, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   try {
     const actor = await actorFor(request);
     if (actor.user?.role !== 'owner') return NextResponse.json({ ok: false, error: 'Only the studio owner can delete events.' }, { status: 403 });

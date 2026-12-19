@@ -8,7 +8,11 @@ const stamp = (d: Date) => d.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}
 const esc = (s: string) => s.replace(/[\;,]/g, (c) => `\\${c}`).replace(/\n/g, '\\n');
 
 /** An .ics calendar file for the event, from the guest's personal link. */
-export async function GET(_req: Request, { params }: { params: { eventId: string; guestId: string; sig: string } }) {
+export async function GET(
+  _req: Request,
+  props: { params: Promise<{ eventId: string; guestId: string; sig: string }> }
+) {
+  const params = await props.params;
   const eventId = decodeURIComponent(params.eventId);
   const guestId = decodeURIComponent(params.guestId);
   if (!verifyRsvp(eventId, guestId, params.sig)) return new Response('Not found', { status: 404 });

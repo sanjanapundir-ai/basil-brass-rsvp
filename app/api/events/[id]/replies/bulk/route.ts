@@ -14,7 +14,8 @@ export const maxDuration = 300;
  *
  * 200 with { total, applied, failed, results: [{ row, guest, ok, error? }] }.
  */
-export async function POST(request: Request, { params }: { params: { id: string } }) {
+export async function POST(request: Request, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   try {
     const ev = await getEvent(params.id);
     if (!ev) return NextResponse.json({ ok: false, error: `No event ${params.id}.` }, { status: 404 });

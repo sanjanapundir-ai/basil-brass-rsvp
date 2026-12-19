@@ -14,7 +14,7 @@ export async function POST(request: Request) {
     await new Promise((r) => setTimeout(r, 800));
     return NextResponse.json({ ok: false, error: 'That team code is not right.' }, { status: 401 });
   }
-  cookies().set(TEAM_COOKIE, await teamToken(expected), {
+  (await cookies()).set(TEAM_COOKIE, await teamToken(expected), {
     httpOnly: true,
     secure: process.env.NODE_ENV === 'production',
     sameSite: 'lax',
@@ -25,6 +25,6 @@ export async function POST(request: Request) {
 }
 
 export async function DELETE() {
-  cookies().delete(TEAM_COOKIE);
+  (await cookies()).delete(TEAM_COOKIE);
   return NextResponse.json({ ok: true });
 }

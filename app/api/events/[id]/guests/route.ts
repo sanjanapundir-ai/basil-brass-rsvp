@@ -12,7 +12,8 @@ export const runtime = 'nodejs';
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /** Adds a guest to an open event and invites them. Body: { name, email, vip?, phone?, id? }. */
-export async function POST(request: Request, { params }: { params: { id: string } }) {
+export async function POST(request: Request, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   try {
     const actor = await actorFor(request);
     const eventId = decodeURIComponent(params.id);

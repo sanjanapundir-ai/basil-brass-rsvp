@@ -12,7 +12,11 @@ export const runtime = 'nodejs';
  * Body: { attending: boolean, plusOnes?: number, diet?: string[], dietNote?: string }.
  * After close, attending=false cancels the guest and promotes the waitlist.
  */
-export async function POST(request: Request, { params }: { params: { id: string; guestId: string } }) {
+export async function POST(
+  request: Request,
+  props: { params: Promise<{ id: string; guestId: string }> }
+) {
+  const params = await props.params;
   try {
     const actor = await actorFor(request);
     const b = await request.json().catch(() => null);

@@ -11,7 +11,11 @@ export const runtime = 'nodejs';
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /** Corrects a guest's details. Body: any of { name, email, vip, phone }. */
-export async function PATCH(request: Request, { params }: { params: { id: string; guestId: string } }) {
+export async function PATCH(
+  request: Request,
+  props: { params: Promise<{ id: string; guestId: string }> }
+) {
+  const params = await props.params;
   try {
     const actor = await actorFor(request);
     const b = (await request.json().catch(() => null)) ?? {};

@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GET as cronTick } from '../app/api/cron/tick/route';
 import { secretsMatch } from '../lib/auth';
 import { actorFor } from '../lib/session';
-import { config, middleware } from '../middleware';
+import { config, proxy as middleware } from '../proxy';
 import { TEAM_COOKIE, teamToken } from '../lib/team';
 
 const BASE = 'https://rsvp.example.com';

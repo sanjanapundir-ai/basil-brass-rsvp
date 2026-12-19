@@ -17,7 +17,8 @@ const TABS = [
   { key: 'samples', label: 'Sample events' },
 ] as const;
 
-export default async function NewEventPage({ searchParams }: { searchParams: { tab?: string } }) {
+export default async function NewEventPage(props: { searchParams: Promise<{ tab?: string }> }) {
+  const searchParams = await props.searchParams;
   const tab = TABS.find((t) => t.key === searchParams.tab)?.key ?? 'build';
   const user = await currentUser();
   const ids = await listEventIds();

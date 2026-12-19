@@ -10,7 +10,8 @@ export const runtime = 'nodejs';
  * Default: the plain-text body the host receives ("G001 | ATTENDING | 2" lines, total, dietary counts).
  * ?format=json returns the structured result.
  */
-export async function GET(request: Request, { params }: { params: { id: string } }) {
+export async function GET(request: Request, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   try {
     const ev = await getEvent(params.id);
     if (!ev) return NextResponse.json({ ok: false, error: `No event ${params.id}.` }, { status: 404 });

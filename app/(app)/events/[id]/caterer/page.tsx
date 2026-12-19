@@ -10,7 +10,8 @@ export const dynamic = 'force-dynamic';
 export const metadata: Metadata = { title: 'Caterer pack' };
 
 /** A print-ready A4 sheet for the caterer. The host forwards it; the app never contacts the caterer. */
-export default async function CatererPack({ params }: { params: { id: string } }) {
+export default async function CatererPack(props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   const ev = await getEvent(decodeURIComponent(params.id));
   if (!ev) notFound();
   const i = eventInsights(ev);

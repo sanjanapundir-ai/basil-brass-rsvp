@@ -9,7 +9,8 @@ export const runtime = 'nodejs';
  * Records a guest's reply. Body: { "guest": "G001" or the guest's email, "text": "yes, bringing my wife" }.
  * Used by the host's reply form and for replies pasted in from elsewhere.
  */
-export async function POST(request: Request, { params }: { params: { id: string } }) {
+export async function POST(request: Request, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   try {
     const ev = await getEvent(params.id);
     if (!ev) return NextResponse.json({ ok: false, error: `No event ${params.id}.` }, { status: 404 });

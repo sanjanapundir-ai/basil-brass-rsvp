@@ -17,7 +17,7 @@ import { TEAM_COOKIE, hasTeamCode, needsTeamCode } from '@/lib/team';
  */
 export const config = { matcher: ['/api/:path*'] };
 
-export async function middleware(req: NextRequest) {
+export async function proxy(req: NextRequest) {
   const path = req.nextUrl.pathname;
 
   if (path === '/api/inbound' || path.startsWith('/api/inbound/')) {

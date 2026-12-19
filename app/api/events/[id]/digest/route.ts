@@ -7,7 +7,8 @@ export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
 
 /** Sends the host this event's digest now, instead of waiting for the daily run. */
-export async function POST(_req: Request, { params }: { params: { id: string } }) {
+export async function POST(_req: Request, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   try {
     const ev = await getEvent(decodeURIComponent(params.id));
     if (!ev) return NextResponse.json({ ok: false, error: 'No such event.' }, { status: 404 });

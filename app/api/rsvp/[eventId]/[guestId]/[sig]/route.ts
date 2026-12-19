@@ -7,10 +7,11 @@ import { verifyRsvp } from '@/lib/rsvp-link';
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
 
-type Params = { params: { eventId: string; guestId: string; sig: string } };
+type Params = { params: Promise<{ eventId: string; guestId: string; sig: string }> };
 
 /** A guest answers from their personal link. Body: { attending, plusOnes?, diet?, dietNote? }. */
-export async function POST(request: Request, { params }: Params) {
+export async function POST(request: Request, props: Params) {
+  const params = await props.params;
   const eventId = decodeURIComponent(params.eventId);
   const guestId = decodeURIComponent(params.guestId);
   if (!verifyRsvp(eventId, guestId, params.sig)) {

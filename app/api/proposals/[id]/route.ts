@@ -9,7 +9,8 @@ export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
 
 /** The host approves (sends) or discards messages the assistant drafted. Body: { decision: "approve" | "discard" }. */
-export async function POST(request: Request, { params }: { params: { id: string } }) {
+export async function POST(request: Request, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   try {
     const actor = await actorFor(request);
     if (!actor.user) return NextResponse.json({ ok: false, error: 'Only a signed-in host can approve messages.' }, { status: 403 });

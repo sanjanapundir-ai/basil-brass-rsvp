@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type JSX } from 'react';
 import { IconSend, IconX } from './Icons';
 
 interface MessageItem { guestId: string; name: string; to: string; subject: string; body: string }

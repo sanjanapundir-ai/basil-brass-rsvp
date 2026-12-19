@@ -5,7 +5,7 @@ import { TEAM_COOKIE, teamCodeEnabled, teamToken } from './team';
 export async function browserUnlocked(): Promise<boolean> {
   const code = process.env.STUDIO_PASSCODE;
   if (!code) return true;
-  return cookies().get(TEAM_COOKIE)?.value === (await teamToken(code));
+  return (await cookies()).get(TEAM_COOKIE)?.value === (await teamToken(code));
 }
 
 export { teamCodeEnabled };

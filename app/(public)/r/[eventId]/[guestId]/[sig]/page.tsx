@@ -9,7 +9,7 @@ import { DIET_VALUES, FEATURED_LOCALES, KEYS, LOCALES, dietLabel, getLocale, pic
 export const dynamic = 'force-dynamic';
 export const metadata: Metadata = { title: 'Your invitation', robots: { index: false, follow: false } };
 
-type Params = { params: { eventId: string; guestId: string; sig: string }; searchParams: { lang?: string } };
+type Params = { params: Promise<{ eventId: string; guestId: string; sig: string }>; searchParams: Promise<{ lang?: string }> };
 
 /** Language buttons: English, Hindi and Marathi up front, every other language under "More". */
 function LanguageBar({ lang, t }: { lang: string; t: ReturnType<typeof translator> }) {
@@ -31,8 +31,10 @@ function LanguageBar({ lang, t }: { lang: string; t: ReturnType<typeof translato
   );
 }
 
-export default async function RsvpPage({ params, searchParams }: Params) {
-  const lang = pickLocale(searchParams?.lang, headers().get('accept-language'));
+export default async function RsvpPage(props: Params) {
+  const searchParams = await props.searchParams;
+  const params = await props.params;
+  const lang = pickLocale(searchParams?.lang, (await headers()).get('accept-language'));
   const loc = getLocale(lang);
   const t = translator(lang);
   const eventId = decodeURIComponent(params.eventId);
