@@ -43,6 +43,7 @@ describe('Gemini', () => {
   });
 
   it('reads structured JSON answers and rejects ones that do not fit', async () => {
+    vi.stubEnv('GEMINI_API_KEY', 'test-key');
     vi.stubGlobal('fetch', vi.fn(async () => reply([{ text: '{"intent":"ATTEND","n":2}' }])));
     expect(await geminiJson('s', 'u', z.object({ intent: z.string(), n: z.number() }))).toEqual({ intent: 'ATTEND', n: 2 });
     vi.stubGlobal('fetch', vi.fn(async () => reply([{ text: '{"intent":5}' }])));
@@ -50,7 +51,37 @@ describe('Gemini', () => {
   });
 
   it('reports API errors with the status', async () => {
+    vi.stubEnv('GEMINI_API_KEY', 'test-key');
     vi.stubGlobal('fetch', vi.fn(async () => new Response('quota', { status: 429 })));
     await expect(geminiJson('s', 'u', z.object({}))).rejects.toMatchObject({ status: 429 });
+  });
+});
+
+describe('keeping keys out of error messages', () => {
+  it('blanks keys, tokens and header values', async () => {
+    const { redactSecrets } = await import('../lib/telemetry');
+    const fakeKey = 'AQ.' + 'Ab8XXtestTESTtest0123456789abcdefABCDEF';
+    expect(redactSecrets(`Headers.append: "${fakeKey}\n\n${fakeKey}" is an invalid header value.`)).not.toContain('Ab8XX');
+    expect(redactSecrets('bad key AIza' + 'SyTEST0123456789abcdefghijklmnop')).toBe('bad key [redacted]');
+    expect(redactSecrets('Authorization: Bearer abcdefghijklmnop123')).not.toContain('abcdefghijklmnop123');
+    expect(redactSecrets('No event EV-02 for guest G001.')).toBe('No event EV-02 for guest G001.');
+  });
+
+  it('refuses a key field holding several keys, without repeating them', () => {
+    vi.stubEnv('GEMINI_API_KEY', 'keyAAAA\n\nkeyAAAA\n\nkeyBBBB');
+    return geminiJson('s', 'u', z.object({})).then(
+      () => { throw new Error('should fail'); },
+      (e: Error) => { expect(e.message).toMatch(/2 different values/); expect(e.message).not.toMatch(/keyAAAA|keyBBBB/); },
+    );
+  });
+
+  it('accepts one key with stray whitespace or pasted twice', async () => {
+    vi.stubEnv('GEMINI_API_KEY', '  keyAAAA \n\n keyAAAA\n');
+    const f = vi.fn(async (_u: string, init: RequestInit) => {
+      expect((init.headers as Record<string, string>)['x-goog-api-key']).toBe('keyAAAA');
+      return new Response(JSON.stringify({ candidates: [{ content: { role: 'model', parts: [{ text: '{}' }] } }] }));
+    });
+    vi.stubGlobal('fetch', f);
+    expect(await geminiJson('s', 'u', z.object({}))).toEqual({});
   });
 });

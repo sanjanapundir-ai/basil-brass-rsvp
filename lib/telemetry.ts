@@ -40,8 +40,20 @@ export async function recordCron(run: CronRun): Promise<void> {
   await persist('cron', run);
 }
 
+/**
+ * Error messages are shown on the Settings page and stored, so anything that looks like a key or
+ * token is blanked first (API keys, bearer tokens, long random strings, quoted header values).
+ */
+export function redactSecrets(text: string): string {
+  return text
+    .replace(/Headers\.(append|set):\s*"[\s\S]*?"\s*is an invalid header value\.?/g, 'A request header had an invalid value (the API key has line breaks or spaces).')
+    .replace(/\b(AIza[0-9A-Za-z_-]{20,}|AQ\.[0-9A-Za-z._-]{20,}|sk-[0-9A-Za-z_-]{16,}|re_[0-9A-Za-z_]{16,}|whsec_[0-9A-Za-z+/=]{16,}|gh[pousr]_[0-9A-Za-z]{20,})/g, '[redacted]')
+    .replace(/(Bearer|key=|token=|api[_-]?key[=:]\s*)\s*[^\s&"']{8,}/gi, '$1 [redacted]')
+    .replace(/\b[0-9A-Za-z_-]{32,}\b/g, (m) => (/^[0-9a-f]{32,}$/i.test(m) || /[A-Z]/.test(m) && /[a-z]/.test(m) && /\d/.test(m) ? '[redacted]' : m));
+}
+
 export function recordError(where: string, err: unknown): void {
-  const message = (err instanceof Error ? err.message : String(err)).slice(0, 300);
+  const message = redactSecrets(err instanceof Error ? err.message : String(err)).slice(0, 300);
   const entry = { at: Date.now(), where, message };
   push(telemetry.errors, entry);
   void persist('error', entry);

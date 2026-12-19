@@ -43,10 +43,22 @@ export function geminiSchema(schema: z.ZodTypeAny): Record<string, unknown> {
   return json;
 }
 
+/** The key as saved, tolerating stray spaces; refuses (without echoing it) if it is not one single key. */
+export function geminiKey(): string {
+  const parts = (process.env.GEMINI_API_KEY ?? '').split(/\s+/).filter(Boolean);
+  const unique = [...new Set(parts)];
+  if (unique.length !== 1) {
+    throw new Error(
+      unique.length ? `GEMINI_API_KEY holds ${unique.length} different values; save exactly one key in Vercel.` : 'GEMINI_API_KEY is empty.',
+    );
+  }
+  return unique[0];
+}
+
 async function call(body: unknown, timeoutMs: number): Promise<{ candidates?: { content?: Content; finishReason?: string }[]; promptFeedback?: { blockReason?: string } }> {
   const res = await fetch(`${BASE}/${encodeURIComponent(GEMINI_MODEL)}:generateContent`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json', 'x-goog-api-key': process.env.GEMINI_API_KEY ?? '' },
+    headers: { 'content-type': 'application/json', 'x-goog-api-key': geminiKey() },
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(timeoutMs),
   });
