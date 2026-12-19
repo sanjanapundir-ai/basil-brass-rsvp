@@ -3,6 +3,7 @@ import { aiEnabled } from '@/lib/ai';
 import { listEvents } from '@/lib/engine';
 import { portfolioInsights } from '@/lib/insights';
 import { requireUser } from '@/lib/session';
+import { browserUnlocked } from '@/lib/team-server';
 
 export const dynamic = 'force-dynamic';
 
@@ -17,6 +18,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       events={events.map((e) => ({ id: e.id, name: e.name }))}
       attention={high}
       aiEnabled={aiEnabled()}
+      locked={!(await browserUnlocked())}
     >
       {children}
     </Shell>

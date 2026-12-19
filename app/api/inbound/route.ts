@@ -1,8 +1,7 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { NextResponse } from 'next/server';
-import { audit } from '@/lib/audit';
 import { secretsMatch } from '@/lib/auth';
-import { applyReply, findGuestId, getEvent, RsvpError } from '@/lib/engine';
+import { applyEmailReply, extractAddress } from '@/lib/inbound';
 import { errorResponse } from '@/lib/http';
 
 export const dynamic = 'force-dynamic';
@@ -41,23 +40,13 @@ export async function POST(request: Request) {
     let text = typeof payload.text === 'string' ? payload.text : '';
     if (!text && payload.email_id) text = await fetchResendBody(String(payload.email_id));
 
-    const tag = subject.match(/\[([^\]]+)\]/);
-    if (!tag) {
-      return NextResponse.json({ ok: false, error: 'The subject must include the event ID, for example [EV-01].' }, { status: 422 });
+    const result = await applyEmailReply(from, subject, text);
+    if (!result.ok) {
+      const status = { 'no-tag': 422, 'no-event': 404, 'not-a-guest': 404, closed: 409, empty: 422 }[result.reason];
+      return NextResponse.json({ ok: false, error: result.message }, { status });
     }
-    const ev = await getEvent(tag[1]);
-    if (!ev) return NextResponse.json({ ok: false, error: `No event ${tag[1]}.` }, { status: 404 });
-
-    const guestId = findGuestId(ev, from);
-    if (!guestId) return NextResponse.json({ ok: false, error: 'The sender is not on the guest list.' }, { status: 404 });
-
-    await applyReply(ev.id, guestId, stripQuoted(text), 'email');
-    await audit(`guest:${guestId}`, 'reply.email', ev.id, stripQuoted(text).slice(0, 200));
-    return NextResponse.json({ ok: true, eventId: ev.id, guestId });
+    return NextResponse.json({ ok: true, eventId: result.eventId, guestId: result.guestId });
   } catch (err) {
-    if (err instanceof RsvpError && err.code === 'CLOSED') {
-      return NextResponse.json({ ok: false, error: err.message }, { status: 409 });
-    }
     if (err instanceof SyntaxError) return NextResponse.json({ ok: false, error: 'Expected a JSON body.' }, { status: 400 });
     return errorResponse(err);
   }
@@ -95,16 +84,4 @@ async function fetchResendBody(emailId: string): Promise<string> {
     .replace(/&nbsp;/g, ' ')
     .replace(/&amp;/g, '&')
     .trim();
-}
-
-/** Drops the quoted original ("On ... wrote:" and "> " lines) so only the guest's own words are read. */
-function stripQuoted(text: string): string {
-  const lines = text.split(/\r?\n/);
-  const cut = lines.findIndex((l) => /^On .+wrote:\s*$/.test(l.trim()) || /^-{2,}\s*Original Message/i.test(l.trim()));
-  return (cut === -1 ? lines : lines.slice(0, cut)).filter((l) => !l.startsWith('>')).join('\n').trim();
-}
-
-function extractAddress(from: string): string {
-  const angle = from.match(/<([^>]+)>/);
-  return (angle ? angle[1] : from).trim();
 }

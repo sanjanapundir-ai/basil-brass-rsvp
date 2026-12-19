@@ -1,7 +1,7 @@
 import nodemailer, { type Transporter } from 'nodemailer';
 import { config } from './config';
 import type { EventRecord } from './engine';
-import { addOutbox, setDelivery, setDeliveryMany, type Channel, type OutboxEntry } from './store';
+import { addOutbox, emailsSentLastDay, setDelivery, setDeliveryMany, type Channel, type OutboxEntry } from './store';
 import { recordError } from './telemetry';
 
 /**
@@ -56,6 +56,21 @@ export async function flushQueue(ev: EventRecord): Promise<void> {
 
   const pending = entries.filter((e) => e.delivered === 'pending');
   const emails = pending.filter((e) => e.channel !== 'whatsapp');
+
+  // Daily limit: stay under the mail provider's cap (Gmail allows about 500 a day) and stop a
+  // runaway or misused upload from getting the sending account suspended.
+  if (emails.length) {
+    const room = Math.max(0, config.emailDailyLimit - (await emailsSentLastDay()));
+    if (emails.length > room) {
+      const over = emails.splice(room);
+      await setDeliveryMany(
+        over,
+        'failed',
+        `Daily email limit reached (${config.emailDailyLimit} in 24 hours). Not sent; send again tomorrow or raise EMAIL_DAILY_LIMIT.`,
+      );
+      recordError('deliver.email', new Error(`Daily email limit: ${over.length} message(s) held back`));
+    }
+  }
   const whatsapps = pending.filter((e) => e.channel === 'whatsapp');
 
   // Email over SMTP (Gmail and others): one message each, over a small pool of connections.

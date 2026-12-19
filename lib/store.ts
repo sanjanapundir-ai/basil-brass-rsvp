@@ -27,6 +27,8 @@ interface MemoryStore {
   events: Map<string, EventRecord>;
   outbox: OutboxEntry[];
   locks: Map<string, Promise<unknown>>;
+  /** When each email was delivered (memory store only), for the daily limit. */
+  sentTimes?: number[];
 }
 
 const g = globalThis as unknown as { __basilBrassStore?: MemoryStore };
@@ -148,6 +150,7 @@ export async function addOutbox(entries: OutboxEntry[]): Promise<OutboxEntry[]> 
 /** Marks many messages at once (one statement per outcome), for large sends. */
 export async function setDeliveryMany(entries: OutboxEntry[], delivered: OutboxEntry['delivered'], error?: string): Promise<void> {
   if (!entries.length) return;
+  noteSent(entries, delivered);
   for (const e of entries) { e.delivered = delivered; e.error = error; }
   if (!dbEnabled()) return;
   const ids = entries.map((e) => e.id).filter((id): id is number => typeof id === 'number');
@@ -156,7 +159,28 @@ export async function setDeliveryMany(entries: OutboxEntry[], delivered: OutboxE
   }
 }
 
+function noteSent(entries: OutboxEntry[], delivered: OutboxEntry['delivered']): void {
+  if (delivered !== 'sent') return;
+  const now = Date.now();
+  mem.sentTimes ??= [];
+  for (const e of entries) if (e.channel !== 'whatsapp') mem.sentTimes.push(now);
+}
+
+/** Emails actually delivered in the last 24 hours (real time, not the event clock). */
+export async function emailsSentLastDay(): Promise<number> {
+  if (!dbEnabled()) {
+    const since = Date.now() - 86_400_000;
+    mem.sentTimes = (mem.sentTimes ?? []).filter((t) => t > since);
+    return mem.sentTimes.length;
+  }
+  const rows = await q<{ n: string }>(
+    "SELECT count(*)::text AS n FROM outbox WHERE channel = 'email' AND delivered = 'sent' AND created_at > now() - interval '24 hours'",
+  );
+  return Number(rows[0]?.n ?? 0);
+}
+
 export async function setDelivery(entry: OutboxEntry, delivered: OutboxEntry['delivered'], error?: string): Promise<void> {
+  noteSent([entry], delivered);
   entry.delivered = delivered;
   entry.error = error;
   if (dbEnabled() && entry.id) {

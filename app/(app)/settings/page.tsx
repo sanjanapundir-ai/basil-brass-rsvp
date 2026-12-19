@@ -5,6 +5,8 @@ import { config } from '@/lib/config';
 import { dbEnabled } from '@/lib/db';
 import { ago, when } from '@/lib/format';
 import { whatsappEnabled } from '@/lib/messaging';
+import TeamCode from '@/components/TeamCode';
+import { browserUnlocked, teamCodeEnabled } from '@/lib/team-server';
 import { recentOps, telemetry, type CronRun, type ErrorEntry } from '@/lib/telemetry';
 
 export const dynamic = 'force-dynamic';
@@ -34,6 +36,7 @@ export default async function SettingsPage() {
   const sha = process.env.VERCEL_GIT_COMMIT_SHA;
   const repo = 'sanjanapundir-ai/basil-brass-rsvp';
   const ai = telemetry.ai;
+  const unlocked = await browserUnlocked();
 
   return (
     <>
@@ -46,6 +49,18 @@ export default async function SettingsPage() {
       </div>
 
       <div>
+        <section className="card" id="team">
+          <div className="card-head"><h3>Team code</h3><span className={`pill ${teamCodeEnabled() ? 'ok' : 'plain'}`}>{teamCodeEnabled() ? 'on' : 'off'}</span></div>
+          {teamCodeEnabled() ? (
+            <>
+              <p className="muted">Anyone can look around. Creating events, sending emails, recording replies and deleting need the team code, once per browser (it is remembered for 30 days).</p>
+              <TeamCode unlocked={unlocked} />
+            </>
+          ) : (
+            <p className="muted">Off: anyone with the link can create events and send emails. Set <Env>STUDIO_PASSCODE</Env> in Vercel to require a team code.</p>
+          )}
+        </section>
+
         <section className="card">
           <div className="card-head"><h3>Configuration</h3></div>
           <ul className="checks">

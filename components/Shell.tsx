@@ -14,6 +14,8 @@ export interface ShellProps {
   events: { id: string; name: string }[];
   attention: number;
   aiEnabled: boolean;
+  /** A team code is set and this browser has not entered it: viewing only. */
+  locked?: boolean;
   children: ReactNode;
 }
 
@@ -46,7 +48,7 @@ function useTheme() {
   return { theme, toggle };
 }
 
-export default function Shell({ user, events, attention, aiEnabled, children }: ShellProps) {
+export default function Shell({ user, events, attention, aiEnabled, locked, children }: ShellProps) {
   const pathname = usePathname();
   const router = useRouter();
   const { theme, toggle } = useTheme();
@@ -118,6 +120,11 @@ export default function Shell({ user, events, attention, aiEnabled, children }: 
           {NAV_ADMIN.map(navLink)}
         </nav>
         <div className="sidebar-foot">
+          {locked && (
+            <Link href="/settings#team" className="lock-note" onClick={() => setNavOpen(false)}>
+              🔒 View only · <u>Enter team code</u>
+            </Link>
+          )}
           <Link href="/about" className={`me me-link ${pathname === '/about' ? 'active' : ''}`} aria-label="About Basil & Brass" onClick={() => setNavOpen(false)}>
             <span className="avatar" aria-hidden>{initials || '?'}</span>
             <div style={{ minWidth: 0 }}>

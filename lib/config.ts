@@ -36,6 +36,8 @@ export const config = {
   resendFrom:
     process.env.RESEND_FROM ||
     (requestedEmailMode === 'resend' && process.env.EMAIL_FROM ? process.env.EMAIL_FROM : 'Basil & Brass <onboarding@resend.dev>'),
+  /** Most emails sent in 24 hours; extra ones are marked failed. Gmail allows about 500 a day, Resend's free plan 100. */
+  emailDailyLimit: Number(process.env.EMAIL_DAILY_LIMIT) > 0 ? Number(process.env.EMAIL_DAILY_LIMIT) : requestedEmailMode === 'resend' ? 100 : 450,
   defaultTimeMode: (process.env.TIME_MODE === 'manual' ? 'manual' : 'real') as TimeMode,
   resendApiKey: process.env.RESEND_API_KEY ?? '',
   smtp: {
