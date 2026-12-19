@@ -4,10 +4,10 @@ import { recordError } from './telemetry';
 /**
  * Google Gemini, used when GEMINI_API_KEY is set (and ANTHROPIC_API_KEY is not).
  * Plain REST calls to the Generative Language API, so no extra package is needed.
- * GEMINI_MODEL picks the model; it defaults to Google's "latest Flash" alias.
+ * GEMINI_MODEL picks the model; it defaults to Google's "latest Flash-Lite" alias, which answers in about a second on the free tier.
  */
 
-export const GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-flash-latest';
+export const GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-flash-lite-latest';
 const BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
 
 export interface NeutralTool<S extends z.ZodTypeAny = z.ZodTypeAny> {
@@ -133,4 +133,38 @@ export async function geminiAgent(opts: {
     contents.push({ role: 'user', parts: responses });
   }
   return { text: 'I looked into this but ran out of steps. Try a narrower question.', blocked: false };
+}
+
+/** A quick health check: lists usable Flash models and times a one-word answer. Never returns the key. */
+export async function geminiDiagnose(model = GEMINI_MODEL): Promise<Record<string, unknown>> {
+  const out: Record<string, unknown> = { model };
+  try {
+    const key = geminiKey();
+    const list = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200', {
+      headers: { 'x-goog-api-key': key },
+      signal: AbortSignal.timeout(15_000),
+    });
+    out.listStatus = list.status;
+    if (list.ok) {
+      const data = (await list.json()) as { models?: { name: string; supportedGenerationMethods?: string[] }[] };
+      out.flashModels = (data.models ?? [])
+        .filter((m) => /flash/.test(m.name) && m.supportedGenerationMethods?.includes('generateContent'))
+        .map((m) => m.name.replace('models/', ''));
+    }
+    const started = Date.now();
+    const res = await fetch(`${BASE}/${encodeURIComponent(model)}:generateContent`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
+      body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: 'Reply with the single word OK.' }] }] }),
+      signal: AbortSignal.timeout(20_000),
+    });
+    out.pingStatus = res.status;
+    out.pingMs = Date.now() - started;
+    const body = await res.text();
+    out.pingBody = body.slice(0, 400);
+  } catch (err) {
+    out.error = err instanceof Error ? err.message : String(err);
+  }
+  const { redactSecrets } = await import('./telemetry');
+  return JSON.parse(redactSecrets(JSON.stringify(out)));
 }

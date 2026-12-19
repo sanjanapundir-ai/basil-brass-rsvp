@@ -3,7 +3,7 @@ import { betaZodTool } from '@anthropic-ai/sdk/helpers/beta/zod';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { AI_MODEL, aiEnabled, aiProvider, claude } from '@/lib/ai';
-import { geminiAgent, type NeutralTool } from '@/lib/gemini';
+import { geminiAgent, geminiDiagnose, type NeutralTool } from '@/lib/gemini';
 import { audit } from '@/lib/audit';
 import { formatHeadcountBody, getEvent, listEvents, type EventRecord } from '@/lib/engine';
 import { eventInsights, portfolioInsights } from '@/lib/insights';
@@ -175,7 +175,13 @@ export async function POST(request: Request) {
       { status: 503 },
     );
   }
-  const parsed = Body.safeParse(await request.json().catch(() => null));
+  const raw = await request.json().catch(() => null);
+  // { "diagnose": true }: a quick check of the AI connection (team code required, like every POST).
+  if (raw && raw.diagnose === true && aiProvider() === 'gemini') {
+    const model = typeof raw.model === 'string' && /^[a-z0-9.-]{3,60}$/.test(raw.model) ? raw.model : undefined;
+    return NextResponse.json({ ok: true, gemini: await geminiDiagnose(model) });
+  }
+  const parsed = Body.safeParse(raw);
   if (!parsed.success || parsed.data.messages.at(-1)?.role !== 'user') {
     return NextResponse.json({ ok: false, error: 'Send { messages: [...] } ending with a user message.' }, { status: 400 });
   }
