@@ -65,7 +65,8 @@ function buildTools(actor: string, proposals: Proposal[]): NeutralTool[] {
       return JSON.stringify({
         ...eventInsights(ev),
         hostEmail: ev.hostEmail,
-        closesAt: new Date(ev.closeAt).toISOString(),
+        // Demo events run on a simulated clock, so only real-time events have a calendar close time.
+        closesAt: ev.timeMode === 'real' ? new Date(ev.closeAt).toISOString() : 'simulated clock (demo event): use minutesToClose',
         reminderGapMinutes: ev.reminderGapMinutes,
         recentActivity: ev.activity.slice(-15),
       });
