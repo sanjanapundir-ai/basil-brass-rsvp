@@ -172,7 +172,7 @@ export default function Shell({ user, events, attention, aiEnabled, locked, chil
           <aside className="drawer" role="dialog" aria-modal="true" aria-label="Assistant">
             <div className="drawer-head">
               <div>
-                <span className="eyebrow">Claude · read-only</span>
+                <span className="eyebrow">Assistant · read-only</span>
                 <h2 style={{ marginTop: 4 }}>Ask the assistant</h2>
               </div>
               <button type="button" className="ghost icon" onClick={() => { setAskOpen(false); setAskPrompt(undefined); }} aria-label="Close assistant"><IconX /></button>

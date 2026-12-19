@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import AgentChat from '@/components/AgentChat';
-import { aiEnabled, AI_MODEL } from '@/lib/ai';
+import { aiEnabled, aiLabel } from '@/lib/ai';
 
 export const metadata: Metadata = { title: 'Assistant' };
 
@@ -9,7 +9,7 @@ export default function AssistantPage() {
     <>
       <div className="page-head">
         <div>
-          <span className="eyebrow">Claude · {AI_MODEL}</span>
+          <span className="eyebrow">{aiLabel()}</span>
           <h1>Assistant</h1>
           <p className="lead">Ask anything about your events. It looks up live numbers, explains the forecast, and drafts personal messages that only go out when you approve them.</p>
         </div>

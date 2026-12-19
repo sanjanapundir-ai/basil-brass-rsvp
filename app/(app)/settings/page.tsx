@@ -1,6 +1,6 @@
 import type React from 'react';
 import type { Metadata } from 'next';
-import { aiEnabled, AI_MODEL } from '@/lib/ai';
+import { aiEnabled, aiLabel } from '@/lib/ai';
 import { config } from '@/lib/config';
 import { dbEnabled } from '@/lib/db';
 import { ago, when } from '@/lib/format';
@@ -90,9 +90,9 @@ export default async function SettingsPage() {
               <p>Guests with a phone number also get their invitation and reminders on WhatsApp, with the same one-click link.</p>
               <p>Set <Env>TWILIO_ACCOUNT_SID</Env>, <Env>TWILIO_AUTH_TOKEN</Env> and <Env>TWILIO_WHATSAPP_FROM</Env> from a Twilio WhatsApp sender.</p>
             </Check>
-            <Check ok={aiEnabled()} label="Claude assistant and AI reply reading" hint={aiEnabled() ? AI_MODEL : 'Set ANTHROPIC_API_KEY'}>
-              <p>The assistant answers questions about your events and drafts messages you approve before anything is sent. Replies the rules can’t decide are read by Claude in any language before a clarifying email goes out.</p>
-              <p>Set <Env>ANTHROPIC_API_KEY</Env> in Vercel and redeploy. Without it, replies are still read in 50+ languages by the built-in rules.</p>
+            <Check ok={aiEnabled()} label="AI assistant and AI reply reading" hint={aiEnabled() ? aiLabel() : 'Set GEMINI_API_KEY or ANTHROPIC_API_KEY'}>
+              <p>The assistant answers questions about your events and drafts messages you approve before anything is sent. Replies the rules can’t decide are read by the AI in any language before a clarifying email goes out.</p>
+              <p>Set <Env>GEMINI_API_KEY</Env> (Google) or <Env>ANTHROPIC_API_KEY</Env> (Claude) in Vercel and redeploy. Without it, replies are still read in 50+ languages by the built-in rules.</p>
             </Check>
             <Check ok={Boolean(process.env.ALERT_WEBHOOK_URL)} label="Error alerts" hint={process.env.ALERT_WEBHOOK_URL ? 'Posted to your chat webhook' : 'Set ALERT_WEBHOOK_URL (Slack, Discord or Google Chat)'}>
               <p>If a delivery fails or a scheduled run errors, a short alert is posted to your team chat.</p>
@@ -127,11 +127,11 @@ export default async function SettingsPage() {
           )}
           <hr className="rule" />
           <dl className="kv">
-            <dt>Claude calls</dt><dd>{ai.calls} ({ai.failures} failed)</dd>
+            <dt>AI calls</dt><dd>{ai.calls} ({ai.failures} failed)</dd>
             <dt>Replies read by AI</dt><dd>{ai.replyReadsUsed} of {ai.replyReads}</dd>
             <dt>Assistant questions</dt><dd>{ai.agentRuns}</dd>
           </dl>
-          <p className="field-hint">Claude counts are for this server instance.</p>
+          <p className="field-hint">AI counts are for this server instance.</p>
         </section>
         <section className="card">
           <div className="card-head"><h3>Recent errors</h3></div>

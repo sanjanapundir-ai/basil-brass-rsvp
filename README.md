@@ -6,7 +6,7 @@ Invite guests, read their replies in English, Hinglish or Hindi, and give the ca
 
 ![Walkthrough](docs/demo.gif)
 
-Built with Next.js 14 (App Router) and TypeScript, Postgres on Neon, deployed on Vercel. Claude powers the assistant and reads replies the rules can't decide.
+Built with Next.js 14 (App Router) and TypeScript, Postgres on Neon, deployed on Vercel. Claude or Google Gemini powers the assistant and reads replies the rules can't decide.
 
 ## What it does
 

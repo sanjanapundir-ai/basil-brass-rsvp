@@ -2,7 +2,8 @@ import Anthropic from '@anthropic-ai/sdk';
 import { betaZodTool } from '@anthropic-ai/sdk/helpers/beta/zod';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
-import { AI_MODEL, aiEnabled, claude } from '@/lib/ai';
+import { AI_MODEL, aiEnabled, aiProvider, claude } from '@/lib/ai';
+import { geminiAgent, type NeutralTool } from '@/lib/gemini';
 import { audit } from '@/lib/audit';
 import { formatHeadcountBody, getEvent, listEvents, type EventRecord } from '@/lib/engine';
 import { eventInsights, portfolioInsights } from '@/lib/insights';
@@ -20,7 +21,7 @@ export const maxDuration = 60;
  * approve in the UI before anything is sent (see /api/proposals). So a wrong answer can mislead, but
  * the assistant can never email a guest on its own.
  *
- * Runs on the Messages API tool runner inside the app, because its tools work on the app's own data.
+ * Runs inside the app (Claude's tool runner, or a Gemini function-calling loop), because its tools work on the app's own data.
  */
 
 async function allEvents(): Promise<EventRecord[]> {
@@ -33,9 +34,12 @@ async function mustGet(id: string): Promise<EventRecord> {
   return ev;
 }
 
-function buildTools(actor: string, proposals: Proposal[]) {
+/** Tool definitions shared by Claude and Gemini. */
+const tool = <S extends z.ZodTypeAny>(t: NeutralTool<S>) => t as unknown as NeutralTool;
+
+function buildTools(actor: string, proposals: Proposal[]): NeutralTool[] {
   return [
-  betaZodTool({
+  tool({
     name: 'list_events',
     description: 'All events on this server with health, reply rate, seats and the top recommended actions. Start here.',
     inputSchema: z.object({}),
@@ -52,7 +56,7 @@ function buildTools(actor: string, proposals: Proposal[]) {
       });
     },
   }),
-  betaZodTool({
+  tool({
     name: 'get_event',
     description: 'Full insights for one event: counts, seats vs capacity, silent VIPs, unclear replies, diet, and recommended actions with details.',
     inputSchema: z.object({ event_id: z.string().describe('Event ID such as EV-01') }),
@@ -67,7 +71,7 @@ function buildTools(actor: string, proposals: Proposal[]) {
       });
     },
   }),
-  betaZodTool({
+  tool({
     name: 'find_guests',
     description: 'Guests of one event, optionally filtered. Returns status, party size, diet, reminders sent and their latest reply text.',
     inputSchema: z.object({
@@ -97,7 +101,7 @@ function buildTools(actor: string, proposals: Proposal[]) {
       });
     },
   }),
-  betaZodTool({
+  tool({
     name: 'get_headcount',
     description: 'The final headcount email body for a closed event, or a projection from current replies for an open one.',
     inputSchema: z.object({ event_id: z.string() }),
@@ -110,7 +114,7 @@ function buildTools(actor: string, proposals: Proposal[]) {
         `Still waiting on ${i.counts.noReply} guests. Diet so far: ${JSON.stringify(i.diet)}`;
     },
   }),
-  betaZodTool({
+  tool({
     name: 'propose_messages',
     description:
       'Drafts personal messages to specific guests (for example a warm nudge to a silent VIP). Nothing is sent: the ' +
@@ -167,7 +171,7 @@ const Body = z.object({
 export async function POST(request: Request) {
   if (!aiEnabled()) {
     return NextResponse.json(
-      { ok: false, error: 'The assistant is off. Set ANTHROPIC_API_KEY on the server to turn it on.' },
+      { ok: false, error: 'The assistant is off. Set GEMINI_API_KEY (or ANTHROPIC_API_KEY) on the server to turn it on.' },
       { status: 503 },
     );
   }
@@ -184,6 +188,16 @@ export async function POST(request: Request) {
   try {
     const now = Date.now();
     const tools = buildTools(actor.label, proposals);
+    const system = `${SYSTEM}\n\nCurrent time: ${new Date(now).toISOString()}.`;
+    if (aiProvider() === 'gemini') {
+      const g = await geminiAgent({ system, messages: parsed.data.messages, tools });
+      telemetry.ai.lastLatencyMs = Date.now() - started;
+      if (g.blocked) {
+        return NextResponse.json({ ok: true, reply: "I can't help with that one. Try asking about your events, guests or headcount.", proposals: [] });
+      }
+      for (const p of proposals) await audit(actor.label, 'assistant.proposed', p.eventId, `${p.id}: ${p.items.length} message(s)`);
+      return NextResponse.json({ ok: true, reply: g.text || 'Here is what I prepared.', proposals });
+    }
     const final = await claude().beta.messages.toolRunner({
       model: AI_MODEL,
       max_tokens: 16000,
@@ -191,8 +205,8 @@ export async function POST(request: Request) {
       betas: ['server-side-fallback-2026-07-01'],
       fallbacks: 'default',
       output_config: { effort: 'medium' },
-      system: `${SYSTEM}\n\nCurrent time: ${new Date(now).toISOString()}.`,
-      tools,
+      system,
+      tools: tools.map((t) => betaZodTool(t as Parameters<typeof betaZodTool>[0])),
       messages: parsed.data.messages,
     });
     telemetry.ai.lastLatencyMs = Date.now() - started;
@@ -210,7 +224,7 @@ export async function POST(request: Request) {
   } catch (err) {
     telemetry.ai.failures += 1;
     recordError('ai.agent', err);
-    const status = err instanceof Anthropic.RateLimitError ? 429 : 502;
+    const status = err instanceof Anthropic.RateLimitError || (err as { status?: number })?.status === 429 ? 429 : 502;
     return NextResponse.json({ ok: false, error: 'The assistant could not answer right now. Please try again.' }, { status });
   }
 }

@@ -139,7 +139,7 @@ export default function AgentChat({ enabled, initialPrompt, tall = false }: { en
       <div className="chat off">
         <p><strong>The assistant is switched off.</strong></p>
         <p className="muted">
-          Add <code>ANTHROPIC_API_KEY</code> in the Vercel project settings and redeploy. It also lets Claude read replies the
+          Add <code>GEMINI_API_KEY</code> (or <code>ANTHROPIC_API_KEY</code>) in the Vercel project settings and redeploy. It also lets the AI read replies the
           rules can’t decide, before a clarifying email goes out.
         </p>
       </div>
@@ -170,7 +170,7 @@ export default function AgentChat({ enabled, initialPrompt, tall = false }: { en
         <input type="text" value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="Ask about your events…" aria-label="Question for the assistant" disabled={busy} maxLength={4000} />
         <button type="submit" disabled={busy || !draft.trim()} aria-label="Send"><IconSend /></button>
       </form>
-      <p className="subtle" style={{ margin: '8px 2px 0' }}>Claude can look things up and draft messages. Nothing is sent until you approve it.</p>
+      <p className="subtle" style={{ margin: '8px 2px 0' }}>The assistant can look things up and draft messages. Nothing is sent until you approve it.</p>
     </div>
   );
 }

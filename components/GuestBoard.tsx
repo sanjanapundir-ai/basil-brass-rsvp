@@ -121,7 +121,7 @@ export default function GuestBoard({ eventId, closed, guests, messages, initialF
                 </td>
                 <td>
                   <span className={`pill ${g.status}`}>{STATUS_LABEL[g.status]}</span>
-                  {g.readByAi && <span className="pill ai plain" style={{ marginLeft: 6 }} title="Claude read this reply">AI</span>}
+                  {g.readByAi && <span className="pill ai plain" style={{ marginLeft: 6 }} title="The AI read this reply">AI</span>}
                   {g.optedOut && <div className="cell-sub">Opted out</div>}
                   {!g.optedOut && g.finalNotAttending && <div className="cell-sub">Unclear twice</div>}
                   {g.status === 'NO_REPLY' && g.reminders > 0 && <div className="cell-sub">{g.reminders} reminder{g.reminders > 1 ? 's' : ''} sent</div>}
